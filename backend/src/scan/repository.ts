@@ -182,6 +182,45 @@ export function updateScanScore(id: string, data: Prisma.OmScanUncheckedUpdateIn
   return prisma.omScan.update({ where: { id }, data, select: { id: true } });
 }
 
+/** Rebind a saved OMR (usually blank / name-only) onto a roster registration. */
+export function rebindScanRoll(
+  id: string,
+  data: { rollNo: string; studentId: string; studentName: string },
+) {
+  return prisma.omScan.update({
+    where: { id },
+    data: {
+      rollNo: data.rollNo,
+      studentId: data.studentId,
+      studentName: data.studentName,
+    },
+    select: { id: true },
+  });
+}
+
+export function findClassScansForRebind(filter: {
+  schoolId: string;
+  testId: string;
+  classLevel: number;
+  rollNo: string;
+  studentName?: string;
+}) {
+  const blank = isSharedBlankRoll(filter.rollNo);
+  return prisma.omScan.findMany({
+    where: {
+      schoolId: filter.schoolId,
+      testId: filter.testId,
+      classLevel: filter.classLevel,
+      rollNo: blank ? "" : filter.rollNo,
+      ...(blank && filter.studentName
+        ? { studentName: { equals: filter.studentName, mode: "insensitive" } }
+        : {}),
+    },
+    select: { id: true, rollNo: true, studentName: true, studentId: true },
+    orderBy: { updatedAt: "desc" },
+  });
+}
+
 export function findOmScans(where: Prisma.OmScanWhereInput) {
   return prisma.omScan.findMany({
     where,

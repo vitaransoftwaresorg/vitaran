@@ -183,3 +183,26 @@ export async function getNextHeadOfficeCodeAction() {
     return null;
   }
 }
+
+export async function sendHeadOfficeCredentialsAction(officeId: string) {
+  try {
+    const result = await headOfficeService.sendHeadOfficeCredentials(officeId);
+    return { ok: true as const, to: result.to };
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof ApiError) return { ok: false as const, message: error.message };
+    return { ok: false as const, message: "Could not send credentials." };
+  }
+}
+
+export async function resetHeadOfficePasswordAction(officeId: string, password: string) {
+  try {
+    const result = await headOfficeService.resetHeadOfficePassword(officeId, password);
+    revalidatePath(`${PATH}/${officeId}`);
+    return { ok: true as const, to: result.to };
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof ApiError) return { ok: false as const, message: error.message };
+    return { ok: false as const, message: "Could not reset password." };
+  }
+}

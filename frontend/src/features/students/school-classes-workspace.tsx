@@ -9,11 +9,9 @@ import { useRegisterInPageBack } from "@/components/layout/in-page-back";
 import { PageHeader } from "@/features/admin/page-header";
 import { StudentDetailView } from "@/features/students/student-detail-view";
 import { StudentForm } from "@/features/students/student-form";
-import { DeleteRosterStudentsButton } from "@/features/students/delete-roster-students-button";
 import { ClassProfilesPdfActions } from "@/features/students/student-pdf-actions";
 import { StudentsTable } from "@/features/students/students-table";
 import { loadSchoolStudentAction } from "@/features/students/actions";
-import { displaySectionName } from "@/features/schools/section-label";
 import { SchoolClassesBoard } from "@/features/teachers/school-classes-board";
 import { capitalizeWords } from "@/features/schools/schema";
 import { cn } from "@/lib/utils";
@@ -177,7 +175,6 @@ export function SchoolClassesWorkspace({
           student={view.student}
           performancePortal="school"
           onEdit={() => setView({ name: "form", focus: view.focus, student: view.student })}
-          onDeleted={() => reloadRoster(view.focus)}
         />
       </div>
     );
@@ -220,15 +217,6 @@ export function SchoolClassesWorkspace({
                 <Plus className="size-4" />
                 Add students
               </Link>
-              <DeleteRosterStudentsButton
-                mode="school"
-                classLevel={focus.row.classLevel}
-                sectionId={focus.kind === "section" ? focus.row.id : null}
-                sectionLabel={
-                  focus.kind === "section" ? displaySectionName(focus.row.name) : undefined
-                }
-                studentCount={rosterStudents.length}
-              />
             </div>
           }
         />
@@ -245,7 +233,6 @@ export function SchoolClassesWorkspace({
               setView({ name: "form", focus, student: detail });
             });
           }}
-          onDeleted={() => reloadRoster(focus)}
         />
       </div>
     );

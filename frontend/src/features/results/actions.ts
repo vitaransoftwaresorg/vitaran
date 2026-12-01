@@ -31,6 +31,31 @@ export async function saveManualResultAction(input: resultService.ManualResultSh
   }
 }
 
+export async function assignWalkInResultAction(
+  resultSetId: string,
+  classLevel: number,
+  input: {
+    sourceRoll: string;
+    sourceName: string;
+    sourceMatchIndex?: number;
+    targetRoll: string;
+  },
+) {
+  try {
+    const result = await resultService.assignWalkInResult(resultSetId, classLevel, input);
+    revalidateResultViews();
+    return result;
+  } catch (error) {
+    const message =
+      error instanceof ApiError
+        ? error.message
+        : error instanceof Error
+          ? error.message
+          : "Couldn't assign registration number";
+    return { ok: false as const, message };
+  }
+}
+
 export async function setResultPublishedAction(id: string, published: boolean) {
   // No revalidatePath — refreshes the current page and blinks every publish switch.
   // Optimistic UI + SSE update portals / other tabs.

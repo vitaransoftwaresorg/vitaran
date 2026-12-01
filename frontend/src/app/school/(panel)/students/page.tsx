@@ -9,7 +9,6 @@ import {
   parseListPage,
   parseListPageSize,
 } from "@/features/list/page-params";
-import { DeleteRosterStudentsButton } from "@/features/students/delete-roster-students-button";
 import { SchoolStudentsDrive } from "@/features/students/school-students-drive";
 import { sectionIdsForClass, studentsInClass } from "@/features/students/school-roster";
 import { subjectsForSchoolClass } from "@/features/students/report-subjects";
@@ -117,15 +116,6 @@ export default async function SchoolStudentsPage({
                 <Plus className="size-4" />
                 Add students
               </Link>
-              {section || !(organization.sections ?? []).some((row) => row.classLevel === classLevel) ? (
-                <DeleteRosterStudentsButton
-                  mode="school"
-                  classLevel={classLevel}
-                  sectionId={sectionIds?.length === 1 ? sectionIds[0] : null}
-                  sectionLabel={section}
-                  studentCount={showRosterTable ? studentsPage.pagination.total : roster.length}
-                />
-              ) : null}
             </div>
           ) : (
             <Link

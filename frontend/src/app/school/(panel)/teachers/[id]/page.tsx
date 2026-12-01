@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { CredentialMailBar } from "@/features/auth/credential-mail-bar";
 import { subjectLabel } from "@/features/schools/constants";
 import { TEACHER_STATUS_LABELS } from "@/features/teachers/constants";
+import { DeleteTeacherButton } from "@/features/teachers/delete-teacher-button";
 import { getSchoolTeacher, listSchoolClassTeacherSlots } from "@/services/teachers";
 import { formatDateTime } from "@/utils/format";
 import { capitalizeWords } from "@/features/schools/schema";
@@ -76,6 +77,7 @@ export default async function SchoolTeacherDetailsPage({
           <Chip label="Status" value={TEACHER_STATUS_LABELS[teacher.status]} />
           <Chip label="Programs" value={programs.length} />
           <Chip label="Assignments" value={teacher.assignments.length} />
+          <DeleteTeacherButton teacherId={teacher.id} teacherName={teacher.name} />
           <Link
             href={`/school/teachers/${teacher.id}/edit`}
             className={cn(

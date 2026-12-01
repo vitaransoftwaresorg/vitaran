@@ -89,6 +89,30 @@ export function loginWithGoogle(idToken: string, portal: "school") {
   });
 }
 
+export function changeSchoolPassword(
+  token: string,
+  input: { currentPassword: string; newPassword: string },
+) {
+  return apiClient<SchoolLoginResult>("/auth/school/change-password", {
+    method: "POST",
+    body: input,
+    headers: authHeader(token),
+    cache: "no-store",
+  });
+}
+
+export function changeTeacherPassword(
+  token: string,
+  input: { currentPassword: string; newPassword: string },
+) {
+  return apiClient<TeacherLoginResult>("/auth/teacher/change-password", {
+    method: "POST",
+    body: input,
+    headers: authHeader(token),
+    cache: "no-store",
+  });
+}
+
 export function requestForgotPasswordOtp(input: { email: string }) {
   return apiClient<{
     ok: true;

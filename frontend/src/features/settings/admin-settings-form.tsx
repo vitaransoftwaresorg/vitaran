@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Loader2, Mail, Plus, Settings2, Trash2, Users } from "lucide-react";
+import { KeyRound, Loader2, Mail, Plus, Settings2, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -22,6 +22,7 @@ import type { AdminOperator } from "@/types/admin-operator";
 import type { AppSettings, SmeContact } from "@/types/settings";
 import { saveAdminSettingsAction } from "./actions";
 import { AdminEmployeesPanel } from "./admin-employees-panel";
+import { LoginDiagnosePanel } from "./login-diagnose-panel";
 
 type ToggleKey =
   | "maintenance"
@@ -455,11 +456,19 @@ export function AdminSettingsForm({ initial, operators }: AdminSettingsFormProps
             <Mail />
             Objection emails
           </TabsTrigger>
+          <TabsTrigger value="login-diagnose" className="px-1">
+            <KeyRound />
+            Login diagnose
+          </TabsTrigger>
         </TabsList>
       </div>
 
       <TabsContent value="employees" className="space-y-6">
         <AdminEmployeesPanel initial={operators} />
+      </TabsContent>
+
+      <TabsContent value="login-diagnose" className="space-y-6">
+        <LoginDiagnosePanel />
       </TabsContent>
 
       <TabsContent value="general" className="space-y-6">

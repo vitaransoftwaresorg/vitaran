@@ -2,7 +2,10 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/features/admin/page-header";
-import { setSchoolTeacherStatusAction } from "@/features/teachers/actions";
+import {
+  deleteSchoolTeacherAction,
+  setSchoolTeacherStatusAction,
+} from "@/features/teachers/actions";
 import { TeachersTable } from "@/features/teachers/teachers-table";
 import { listSchoolTeachers } from "@/services/teachers";
 import { cn } from "@/lib/utils";
@@ -26,6 +29,7 @@ export default async function SchoolTeachersPage() {
         teachers={items}
         editHrefBase="/school/teachers"
         onToggleStatus={setSchoolTeacherStatusAction}
+        onDelete={deleteSchoolTeacherAction}
       />
     </>
   );

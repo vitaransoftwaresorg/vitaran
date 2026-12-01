@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { IconRowActions } from "@/components/shared/icon-row-actions";
 import { matchesSearch, TableSearch } from "@/components/shared/table-search";
@@ -26,6 +27,8 @@ type TeachersTableProps = {
   /** Base path only, e.g. `/admin/teachers` → links to `${editHrefBase}/${id}/edit`. */
   editHrefBase: string;
   onToggleStatus: (id: string, status: TeacherStatus) => Promise<{ ok: boolean; message?: string }>;
+  /** School / head-office portal: delete a teacher. Omit on admin. */
+  onDelete?: (id: string) => Promise<{ ok: boolean; message?: string }>;
   showSchool?: boolean;
   pagination?: ReactNode;
   /** Soft-nav school scope — clears local search when the school changes. */
@@ -97,11 +100,15 @@ export function TeachersTable({
   teachers,
   editHrefBase,
   onToggleStatus,
+  onDelete,
   showSchool,
   pagination,
   scopeKey,
 }: TeachersTableProps) {
+  const router = useRouter();
   const [query, setQuery] = useState("");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleting, startDelete] = useTransition();
   const teachersScope =
     scopeKey ?? `${editHrefBase}:${teachers[0]?.school?.id ?? "all"}:${teachers.length}`;
   useResetOnScopeChange(teachersScope, () => setQuery(""));
@@ -227,6 +234,30 @@ export function TeachersTable({
                     viewHref={`${editHrefBase}/${teacher.id}`}
                     editHref={`${editHrefBase}/${teacher.id}/edit`}
                     label={teacher.name}
+                    deleteDisabled={deleting && deletingId === teacher.id}
+                    onDelete={
+                      onDelete
+                        ? () => {
+                            if (!window.confirm(`Delete ${teacher.name}?`)) return;
+                            setDeletingId(teacher.id);
+                            startDelete(async () => {
+                              try {
+                                const result = await onDelete(teacher.id);
+                                if (!result.ok) {
+                                  toast.error(result.message ?? "Could not delete teacher");
+                                  return;
+                                }
+                                toast.success(`${teacher.name} was deleted`);
+                                router.refresh();
+                              } catch {
+                                toast.error("Could not delete teacher");
+                              } finally {
+                                setDeletingId(null);
+                              }
+                            });
+                          }
+                        : undefined
+                    }
                   />
                 </TableCell>
               </TableRow>

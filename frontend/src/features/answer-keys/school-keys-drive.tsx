@@ -210,12 +210,11 @@ export function SchoolKeysDrive({
         const board = boardsByScope[`class:${classLevel}`];
         const keyRow = board?.items.find((item) => item.platform.testNumber === testNumber);
         const uniqueSections = [...new Set(sectionNames)].sort((a, b) => a.localeCompare(b));
+        // e.g. "Class 6  Section A, B, C" — em spaces keep a visible gap in the name cell.
         const sectionsLabel =
-          uniqueSections.length > 0
-            ? uniqueSections.map((name) => `Section ${name}`).join(", ")
-            : null;
+          uniqueSections.length > 0 ? `Section ${uniqueSections.join(", ")}` : null;
         const label = sectionsLabel
-          ? `Class ${classLevel} · ${sectionsLabel}`
+          ? `Class ${classLevel}\u2003\u2003${sectionsLabel}`
           : `Class ${classLevel}`;
         const createKey = `class:${classLevel}:${testNumber}`;
 

@@ -1,5 +1,6 @@
 import type { RequestHandler, Response } from "express";
 import type {
+  AssignWalkInResultInput,
   ClassResultTemplateQuery,
   ListResultSetsQuery,
   ManualResultSheetInput,
@@ -62,6 +63,16 @@ export const setResultSheetPublished: RequestHandler = async (req, res) => {
   const { id, classLevel } = sheetParams(req.params);
   const { published } = req.body as PublishBody;
   sendSuccess(res, await resultService.setResultSheetPublished(id, classLevel, published));
+};
+
+export const assignWalkInResult: RequestHandler = async (req, res) => {
+  sendSuccess(
+    res,
+    await resultService.assignWalkInResult(
+      sheetParams(req.params),
+      req.body as AssignWalkInResultInput,
+    ),
+  );
 };
 
 export const listPublicResultSets: RequestHandler = async (req, res) => {

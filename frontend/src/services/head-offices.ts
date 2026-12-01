@@ -33,6 +33,20 @@ export function deleteHeadOffice(id: string) {
   return adminApi<void>(`${BASE}/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
+export function sendHeadOfficeCredentials(id: string) {
+  return adminApi<{ ok: true; to: string }>(
+    `${BASE}/${encodeURIComponent(id)}/send-credentials`,
+    { method: "POST" },
+  );
+}
+
+export function resetHeadOfficePassword(id: string, password: string) {
+  return adminApi<{ ok: true; to: string }>(
+    `${BASE}/${encodeURIComponent(id)}/reset-password`,
+    { method: "POST", body: { password } },
+  );
+}
+
 export function getHeadOfficeCodeAvailability(code: string, excludeId?: string) {
   const query = new URLSearchParams({ code });
   if (excludeId) query.set("excludeId", excludeId);

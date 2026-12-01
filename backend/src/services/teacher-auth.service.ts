@@ -4,9 +4,10 @@ import { env } from "../config/env.js";
 import { SchoolStatus, TeacherStatus } from "../generated/prisma/enums.js";
 import * as teacherRepository from "../repositories/teacher.repository.js";
 import type { TeacherRecord } from "../repositories/teacher.repository.js";
-import type { SchoolLoginInput } from "../schemas/auth.schema.js";
+import type { ChangePasswordInput, SchoolLoginInput } from "../schemas/auth.schema.js";
 import { AppError } from "../utils/app-error.js";
 import { hashPassword, passwordNeedsRehash, verifyPassword } from "../utils/password.js";
+import { encryptSecret } from "../utils/secret-box.js";
 import { toTeacherAccountDto, type TeacherAccountDto } from "./teacher.service.js";
 
 const JWT_ALGORITHM = "HS256";
@@ -126,4 +127,33 @@ export async function verifyTeacherToken(token: string): Promise<TeacherAccountD
   } catch (_error) {
     throw new AppError(401, "Invalid or expired session");
   }
+}
+
+/** Teacher changes their own password while signed in. Returns a fresh token (pwv bump). */
+export async function changeTeacherPassword(
+  teacherId: string,
+  input: ChangePasswordInput,
+): Promise<TeacherLoginResult> {
+  const teacher = await teacherRepository.findTeacherById(teacherId);
+  if (!teacher?.passwordHash) {
+    throw new AppError(400, "This teacher has no portal password yet");
+  }
+  if (!(await verifyPassword(input.currentPassword, teacher.passwordHash))) {
+    throw new AppError(400, "Current password is incorrect");
+  }
+  if (input.currentPassword === input.newPassword) {
+    throw new AppError(400, "New password must be different from the current password");
+  }
+
+  const passwordHash = await hashPassword(input.newPassword);
+  await teacherRepository.updateTeacher(teacherId, {
+    passwordHash,
+    passwordEncrypted: encryptSecret(input.newPassword),
+  });
+
+  const refreshed = await teacherRepository.findTeacherById(teacherId);
+  if (!refreshed?.passwordHash) {
+    throw new AppError(500, "Password was saved but the session could not be refreshed");
+  }
+  return issueTeacherLogin(refreshed);
 }

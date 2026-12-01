@@ -1,9 +1,9 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Building2, ChevronsUpDown, LogOut, School } from "lucide-react";
+import { Building2, ChevronsUpDown, KeyRound, LogOut, School } from "lucide-react";
 import { RememberedNavLink } from "@/components/layout/remembered-nav-link";
 import { BrandBars } from "@/components/shared/logo";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -30,9 +30,10 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { ChangePasswordDialog } from "@/features/auth/change-password-dialog";
 import { headOfficeLogout } from "@/features/head-office-auth/actions";
 import { leaveHeadOfficeSchoolAction } from "@/features/head-office-portal/actions";
-import { schoolLogout } from "@/features/school-auth/actions";
+import { changeSchoolPasswordAction, schoolLogout } from "@/features/school-auth/actions";
 import { isSchoolNavActive, schoolNavGroups } from "@/features/school-portal/navigation";
 import type { SchoolAccount } from "@/types/school";
 
@@ -46,6 +47,7 @@ export function SchoolSidebar({
   const pathname = usePathname();
   const { isMobile, setOpenMobile } = useSidebar();
   const [signingOut, startSignOut] = useTransition();
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const initials = school.name.slice(0, 2).toUpperCase();
   const homeHref = fromHeadOffice ? "/school" : "/school/resources";
 
@@ -179,14 +181,21 @@ export function SchoolSidebar({
                     </DropdownMenuItem>
                   </>
                 ) : (
-                  <DropdownMenuItem
-                    variant="destructive"
-                    disabled={signingOut}
-                    onClick={() => startSignOut(() => void schoolLogout())}
-                  >
-                    <LogOut />
-                    {signingOut ? "Signing out…" : "Sign out"}
-                  </DropdownMenuItem>
+                  <>
+                    <DropdownMenuItem onClick={() => setChangePasswordOpen(true)}>
+                      <KeyRound />
+                      Change password
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant="destructive"
+                      disabled={signingOut}
+                      onClick={() => startSignOut(() => void schoolLogout())}
+                    >
+                      <LogOut />
+                      {signingOut ? "Signing out…" : "Sign out"}
+                    </DropdownMenuItem>
+                  </>
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
@@ -194,6 +203,13 @@ export function SchoolSidebar({
         </SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
+      {!fromHeadOffice ? (
+        <ChangePasswordDialog
+          open={changePasswordOpen}
+          onOpenChange={setChangePasswordOpen}
+          onSubmit={changeSchoolPasswordAction}
+        />
+      ) : null}
     </Sidebar>
   );
 }

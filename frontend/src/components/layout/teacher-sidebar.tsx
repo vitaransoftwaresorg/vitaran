@@ -1,9 +1,9 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronsUpDown, LogOut } from "lucide-react";
+import { ChevronsUpDown, KeyRound, LogOut } from "lucide-react";
 import { RememberedNavLink } from "@/components/layout/remembered-nav-link";
 import { BrandBars } from "@/components/shared/logo";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -30,8 +30,9 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { ChangePasswordDialog } from "@/features/auth/change-password-dialog";
 import { capitalizeWords } from "@/features/schools/schema";
-import { teacherLogout } from "@/features/teacher-auth/actions";
+import { changeTeacherPasswordAction, teacherLogout } from "@/features/teacher-auth/actions";
 import { isTeacherNavActive, teacherNavGroups } from "@/features/teacher-portal/navigation";
 import type { TeacherAccount } from "@/types/teacher";
 
@@ -39,6 +40,7 @@ export function TeacherSidebar({ teacher }: { teacher: TeacherAccount }) {
   const pathname = usePathname();
   const { isMobile, setOpenMobile } = useSidebar();
   const [signingOut, startSignOut] = useTransition();
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const displayName = capitalizeWords(teacher.name);
   const initials = displayName.slice(0, 2).toUpperCase();
 
@@ -136,6 +138,11 @@ export function TeacherSidebar({ teacher }: { teacher: TeacherAccount }) {
                   </DropdownMenuLabel>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setChangePasswordOpen(true)}>
+                  <KeyRound />
+                  Change password
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
                 <DropdownMenuItem
                   variant="destructive"
                   disabled={signingOut}
@@ -150,6 +157,11 @@ export function TeacherSidebar({ teacher }: { teacher: TeacherAccount }) {
         </SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
+      <ChangePasswordDialog
+        open={changePasswordOpen}
+        onOpenChange={setChangePasswordOpen}
+        onSubmit={changeTeacherPasswordAction}
+      />
     </Sidebar>
   );
 }

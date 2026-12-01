@@ -208,7 +208,7 @@ function begin(portal: ScanPortal, summary: PdfBatchSummary, keys: PdfJobKeyInfo
     batchId: summary.batchId,
     fileName: summary.fileName,
     testId: summary.testId,
-    examPattern: summary.examPattern ?? "MPCB",
+    examPattern: summary.examPattern ?? "",
     portal,
     keys,
     pageCount: summary.pageCount,

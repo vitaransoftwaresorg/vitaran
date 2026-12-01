@@ -7,6 +7,9 @@ import {
   getHeadOffice,
   getNextOfficeCode,
   listHeadOffices,
+  resetHeadOfficePassword,
+  resetHeadOfficePasswordBodySchema,
+  sendHeadOfficeCredentials,
   updateHeadOffice,
 } from "../controllers/head-office.controller.js";
 import { requireAdmin } from "../middleware/authenticate.js";
@@ -36,6 +39,17 @@ headOfficeRouter.get(
 );
 headOfficeRouter.post("/", validate(createHeadOfficeSchema), createHeadOffice);
 headOfficeRouter.get("/:id", validate(headOfficeIdParamsSchema, "params"), getHeadOffice);
+headOfficeRouter.post(
+  "/:id/send-credentials",
+  validate(headOfficeIdParamsSchema, "params"),
+  sendHeadOfficeCredentials,
+);
+headOfficeRouter.post(
+  "/:id/reset-password",
+  validate(headOfficeIdParamsSchema, "params"),
+  validate(resetHeadOfficePasswordBodySchema),
+  resetHeadOfficePassword,
+);
 headOfficeRouter.patch(
   "/:id",
   validate(headOfficeIdParamsSchema, "params"),

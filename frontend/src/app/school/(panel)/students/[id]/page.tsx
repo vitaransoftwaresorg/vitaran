@@ -27,7 +27,6 @@ export default async function SchoolStudentDetailPage({ params }: Props) {
     <StudentDetailView
       student={student}
       editHref={`/school/students/${id}/edit`}
-      afterDeleteHref={listHref}
       backHref={listHref}
       performance={performance}
       portal="school"

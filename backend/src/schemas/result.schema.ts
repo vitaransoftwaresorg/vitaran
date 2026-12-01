@@ -65,8 +65,24 @@ export const classResultTemplateQuerySchema = resultSetFieldsSchema
   .pick({ schoolId: true, program: true, programName: true, testNumber: true })
   .extend({ classLevel: z.coerce.number().int().min(1).max(12) });
 
+/** Assign a name-saved / walk-in result row onto an empty registration number. */
+export const assignWalkInResultSchema = z.object({
+  /** Current roll on the name-saved row (empty string for blank / name-only). */
+  sourceRoll: z.string().trim().max(32).default(""),
+  /** Name on the name-saved row — used to disambiguate blank rolls. */
+  sourceName: z.string().trim().min(1, "Source student name is required").max(200),
+  /** 0-based index among matching name-saved rows when several share the same name. */
+  sourceMatchIndex: z.coerce.number().int().min(0).max(200).default(0),
+  /** Roster registration number that currently has no marks for this test. */
+  targetRoll: z
+    .string()
+    .trim()
+    .regex(/^\d{7}$/, "Enter a 7-digit registration number"),
+});
+
 export type ResultSetFields = z.infer<typeof resultSetFieldsSchema>;
 export type ListResultSetsQuery = z.infer<typeof listResultSetsQuerySchema>;
 export type ResultSheetParams = z.infer<typeof resultSheetParamsSchema>;
 export type ManualResultSheetInput = z.infer<typeof manualResultSheetSchema>;
 export type ClassResultTemplateQuery = z.infer<typeof classResultTemplateQuerySchema>;
+export type AssignWalkInResultInput = z.infer<typeof assignWalkInResultSchema>;

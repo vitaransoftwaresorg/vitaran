@@ -8,7 +8,6 @@ import { toast } from "sonner";
 import { matchesSearch, TableSearch } from "@/components/shared/table-search";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { displaySectionName } from "@/features/schools/section-label";
-import { deleteStudentInPlaceAction } from "@/features/students/actions";
 import { deleteAdminStudentInPlaceAction } from "@/features/students/admin-student-actions";
 import { subjectsForClassLevel } from "@/features/schools/constants";
 import { StudentReportCardLinks } from "@/features/students/student-report-downloads";
@@ -95,7 +94,9 @@ export function StudentsTable({
   }
 
   const showActions = true;
-  const canMutate = mode === "school" || mode === "admin";
+  const canEdit = mode === "school" || mode === "admin";
+  // Delete stays admin-only — school/teacher portals must not remove students.
+  const canDelete = mode === "admin";
   const reportPortal = mode;
 
   function detailHref(student: StudentRow) {
@@ -250,7 +251,7 @@ export function StudentsTable({
                             <TooltipContent side="top">View</TooltipContent>
                           </Tooltip>
                         ) : null}
-                        {canMutate && (edit || onEdit) ? (
+                        {canEdit && (edit || onEdit) ? (
                           <Tooltip>
                             <TooltipTrigger
                               render={
@@ -271,7 +272,7 @@ export function StudentsTable({
                             <TooltipContent side="top">Edit</TooltipContent>
                           </Tooltip>
                         ) : null}
-                        {canMutate ? (
+                        {canDelete ? (
                           <Tooltip>
                             <TooltipTrigger
                               render={
@@ -285,11 +286,7 @@ export function StudentsTable({
                                     setPendingId(student.id);
                                     startTransition(async () => {
                                       try {
-                                        if (mode === "admin") {
-                                          await deleteAdminStudentInPlaceAction(student.id);
-                                        } else {
-                                          await deleteStudentInPlaceAction(student.id);
-                                        }
+                                        await deleteAdminStudentInPlaceAction(student.id);
                                         toast.success("Student deleted");
                                         onDeleted?.();
                                         router.refresh();

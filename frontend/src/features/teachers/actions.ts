@@ -240,7 +240,9 @@ export async function deleteSchoolTeacherAction(teacherId: string) {
     await teacherService.deleteSchoolTeacher(teacherId);
     revalidateTeacherLists();
     return { ok: true as const };
-  } catch {
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof ApiError) return { ok: false as const, message: error.message };
     return { ok: false as const, message: "Could not delete teacher." };
   }
 }

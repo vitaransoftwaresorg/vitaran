@@ -18,7 +18,7 @@ export default async function AdminSettingsPage() {
     <div className="w-full">
       <PageHeader
         title="Admin settings"
-        description="Maintenance mode, employee admin logins, and objection email routing."
+        description="Maintenance mode, employee logins, objection emails, and login session reset."
       />
       <AdminSettingsForm initial={settings} operators={operators} />
     </div>

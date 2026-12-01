@@ -23,6 +23,10 @@ import {
   updateHeadOfficeSchoolLoginEmailAction,
 } from "@/features/head-office-portal/actions";
 import {
+  resetHeadOfficePasswordAction,
+  sendHeadOfficeCredentialsAction,
+} from "@/features/head-offices/actions";
+import {
   resetSchoolPasswordAction,
   sendSchoolCredentialsAction,
 } from "@/features/schools/actions";
@@ -39,6 +43,7 @@ type EmailResult = { ok: true; accountEmail: string } | { ok: false; message: st
 
 type CredentialTarget =
   | { kind: "school"; id: string }
+  | { kind: "head-office"; id: string }
   | { kind: "head-office-school"; id: string }
   | { kind: "admin-teacher"; id: string }
   | { kind: "school-teacher"; id: string };
@@ -62,6 +67,7 @@ function suggestPassword() {
 
 async function sendCredentials(target: CredentialTarget): Promise<MailResult> {
   if (target.kind === "school") return sendSchoolCredentialsAction(target.id);
+  if (target.kind === "head-office") return sendHeadOfficeCredentialsAction(target.id);
   if (target.kind === "head-office-school") {
     return sendHeadOfficeSchoolCredentialsAction(target.id);
   }
@@ -71,6 +77,7 @@ async function sendCredentials(target: CredentialTarget): Promise<MailResult> {
 
 async function resetPassword(target: CredentialTarget, password: string): Promise<MailResult> {
   if (target.kind === "school") return resetSchoolPasswordAction(target.id, password);
+  if (target.kind === "head-office") return resetHeadOfficePasswordAction(target.id, password);
   if (target.kind === "head-office-school") {
     return resetHeadOfficeSchoolPasswordAction(target.id, password);
   }

@@ -65,6 +65,7 @@ const authSelect = {
   accountEmail: true,
   accountPhone: true,
   passwordHash: true,
+  passwordEncrypted: true,
   city: true,
   state: true,
   _count: { select: { schools: true } },
@@ -97,6 +98,20 @@ export function setHeadOfficePasswordHash(id: string, passwordHash: string) {
   return prisma.headOffice.update({
     where: { id },
     data: { passwordHash },
+    select: { id: true },
+  });
+}
+
+export function setHeadOfficePassword(
+  id: string,
+  data: { passwordHash: string; passwordEncrypted: string },
+) {
+  return prisma.headOffice.update({
+    where: { id },
+    data: {
+      passwordHash: data.passwordHash,
+      passwordEncrypted: data.passwordEncrypted,
+    },
     select: { id: true },
   });
 }

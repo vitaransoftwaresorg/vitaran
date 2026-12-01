@@ -4,9 +4,10 @@ import { env } from "../config/env.js";
 import { SchoolStatus } from "../generated/prisma/enums.js";
 import * as schoolRepository from "../repositories/school.repository.js";
 import type { SchoolWithPrograms } from "../repositories/school.repository.js";
-import type { SchoolLoginInput } from "../schemas/auth.schema.js";
+import type { ChangePasswordInput, SchoolLoginInput } from "../schemas/auth.schema.js";
 import { AppError } from "../utils/app-error.js";
 import { hashPassword, passwordNeedsRehash, verifyPassword } from "../utils/password.js";
+import { encryptSecret } from "../utils/secret-box.js";
 import type { SchoolSessionRow } from "../repositories/school.repository.js";
 import {
   toSchoolAccountDto,
@@ -147,4 +148,33 @@ export async function verifySchoolToken(token: string): Promise<SchoolAccountDto
   } catch (_error) {
     throw new AppError(401, "Invalid or expired session");
   }
+}
+
+/** School changes their own password while signed in. Returns a fresh token (pwv bump). */
+export async function changeSchoolPassword(
+  schoolId: string,
+  input: ChangePasswordInput,
+): Promise<SchoolLoginResult> {
+  const school = await schoolRepository.findSchoolById(schoolId);
+  if (!school?.passwordHash) {
+    throw new AppError(400, "This school has no portal password yet");
+  }
+  if (!(await verifyPassword(input.currentPassword, school.passwordHash))) {
+    throw new AppError(400, "Current password is incorrect");
+  }
+  if (input.currentPassword === input.newPassword) {
+    throw new AppError(400, "New password must be different from the current password");
+  }
+
+  const passwordHash = await hashPassword(input.newPassword);
+  await schoolRepository.updateSchool(schoolId, {
+    passwordHash,
+    passwordEncrypted: encryptSecret(input.newPassword),
+  });
+
+  const refreshed = await schoolRepository.findSchoolById(schoolId);
+  if (!refreshed?.passwordHash) {
+    throw new AppError(500, "Password was saved but the session could not be refreshed");
+  }
+  return issueSchoolLogin(refreshed);
 }

@@ -22,6 +22,7 @@ import {
   listResultSets,
   listSchoolResultSets,
   listTeacherResultSets,
+  assignWalkInResult,
   saveManualResultSheet,
   setResultSetPublished,
   setResultSheetPublished,
@@ -33,6 +34,7 @@ import {
 import { requireAdmin, requireSchool, requireTeacher } from "../middleware/authenticate.js";
 import { validate } from "../middleware/validate.js";
 import {
+  assignWalkInResultSchema,
   classResultTemplateQuerySchema,
   listPublicResultSetsQuerySchema,
   listResultSetsQuerySchema,
@@ -61,6 +63,12 @@ resultRouter.patch(
   validateSheet,
   validate(publishBodySchema, "body"),
   setResultSheetPublished,
+);
+resultRouter.post(
+  "/:id/classes/:classLevel/assign-roll",
+  validateSheet,
+  validate(assignWalkInResultSchema),
+  assignWalkInResult,
 );
 resultRouter.delete("/:id/classes/:classLevel", validateSheet, deleteResultSheet);
 resultRouter.get("/:id/classes/:classLevel", validateSheet, getResultSheet);

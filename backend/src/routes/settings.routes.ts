@@ -1,7 +1,15 @@
 import { Router } from "express";
+import {
+  diagnoseLogin,
+  resetLoginSessions,
+} from "../controllers/login-diagnose.controller.js";
 import { getAdminSettings, getPublicSettings, updateAdminSettings } from "../controllers/settings.controller.js";
 import { requireRootAdmin } from "../middleware/authenticate.js";
 import { validate } from "../middleware/validate.js";
+import {
+  loginDiagnoseQuerySchema,
+  loginDiagnoseResetSchema,
+} from "../schemas/login-diagnose.schema.js";
 import { updateAppSettingsSchema } from "../schemas/settings.schema.js";
 
 /** Public maintenance flag for school/teacher portals. */
@@ -13,3 +21,13 @@ export const adminSettingsRouter = Router();
 adminSettingsRouter.use(requireRootAdmin);
 adminSettingsRouter.get("/", getAdminSettings);
 adminSettingsRouter.patch("/", validate(updateAppSettingsSchema), updateAdminSettings);
+adminSettingsRouter.get(
+  "/login-diagnose",
+  validate(loginDiagnoseQuerySchema, "query"),
+  diagnoseLogin,
+);
+adminSettingsRouter.post(
+  "/login-diagnose/reset",
+  validate(loginDiagnoseResetSchema),
+  resetLoginSessions,
+);

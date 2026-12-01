@@ -9,7 +9,7 @@ import type {
 import { AppError } from "../utils/app-error.js";
 import { notifyContentChanged } from "../utils/content-events.js";
 import { hashPassword } from "../utils/password.js";
-import { encryptSecret } from "../utils/secret-box.js";
+import { decryptSecret, encryptSecret } from "../utils/secret-box.js";
 import { sendHeadOfficeCredentialsEmail } from "./mail.service.js";
 
 async function sealPassword(password: string) {
@@ -47,6 +47,9 @@ function toDetailDto(
     contactName: row.contactName,
     contactEmail: row.contactEmail,
     contactPhone: row.contactPhone,
+    accountEmail: row.accountEmail,
+    accountPhone: row.accountPhone,
+    password: row.passwordEncrypted ? decryptSecret(row.passwordEncrypted) : null,
     addressLine: row.addressLine,
     city: row.city,
     state: row.state,
@@ -242,4 +245,52 @@ export async function deleteHeadOffice(id: string) {
   if (!existing) throw new AppError(404, "Head office not found");
   await headOfficeRepository.deleteHeadOffice(id);
   notifyContentChanged({ kind: "schools", schoolId: null });
+}
+
+/** Admin resends the current login email + password to the head office account email. */
+export async function sendHeadOfficeCredentials(id: string) {
+  const office = await getHeadOffice(id);
+  if (!office.accountEmail) {
+    throw new AppError(400, "This head office has no login email");
+  }
+  if (!office.password) {
+    throw new AppError(400, "Set a password before sending credentials");
+  }
+
+  const sent = await sendHeadOfficeCredentialsEmail({
+    to: office.accountEmail,
+    officeName: office.name,
+    loginEmail: office.accountEmail,
+    loginPhone: office.accountPhone,
+    password: office.password,
+    reason: "resend",
+  });
+  if (!sent) {
+    throw new AppError(502, "Could not send the email. Check SMTP settings and try again.");
+  }
+  return { ok: true as const, to: office.accountEmail };
+}
+
+/** Admin sets a new password and emails it to the head office. */
+export async function resetHeadOfficePassword(id: string, password: string) {
+  const current = await headOfficeRepository.findHeadOfficeById(id);
+  if (!current) throw new AppError(404, "Head office not found");
+  if (!current.accountEmail) {
+    throw new AppError(400, "This head office has no login email");
+  }
+
+  await headOfficeRepository.setHeadOfficePassword(id, await sealPassword(password));
+
+  const sent = await sendHeadOfficeCredentialsEmail({
+    to: current.accountEmail,
+    officeName: current.name,
+    loginEmail: current.accountEmail,
+    loginPhone: current.accountPhone,
+    password,
+    reason: "password-reset",
+  });
+  if (!sent) {
+    throw new AppError(502, "Password was saved but the email could not be sent. Try Send credentials.");
+  }
+  return { ok: true as const, to: current.accountEmail };
 }

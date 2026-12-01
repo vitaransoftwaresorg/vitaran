@@ -31,6 +31,11 @@ export type HeadOffice = {
   contactName: string;
   contactEmail: string;
   contactPhone: string;
+  /** Portal login email (usually same as contact email). */
+  accountEmail: string | null;
+  accountPhone: string | null;
+  /** Plain password for admin view (from sealed store). */
+  password: string | null;
   addressLine: string;
   city: string;
   state: string;

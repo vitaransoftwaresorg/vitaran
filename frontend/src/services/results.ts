@@ -55,6 +55,23 @@ export function saveManualResultSheet(input: ManualResultSheetInput) {
   return adminApi<ResultSet>(`${BASE}/manual`, { method: "POST", body: input });
 }
 
+/** Move a name-saved / walk-in row onto an empty roster registration number. */
+export function assignWalkInResult(
+  resultSetId: string,
+  classLevel: number,
+  input: {
+    sourceRoll: string;
+    sourceName: string;
+    sourceMatchIndex?: number;
+    targetRoll: string;
+  },
+) {
+  return adminApi<{ ok: true; targetRoll: string; targetName: string }>(
+    `${sheetPath(BASE, resultSetId, classLevel)}/assign-roll`,
+    { method: "POST", body: input },
+  );
+}
+
 /** Columns for a class table: the saved sheet's, or the answer key's subjects. */
 export function getClassResultTemplate(query: {
   schoolId: string;

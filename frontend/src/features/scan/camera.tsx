@@ -218,13 +218,14 @@ export function ScanCamera({
     void checkTestIdAction(portal, enteredTest).then((result) => {
       if (!live) return;
       setTestCheck(toCheckState(enteredTest, result));
-      // New test ID → clear picker (no default).
+      // New test ID → clear pickers (no defaults).
       setSchoolKeyPick(null);
+      onExamPattern?.("");
     });
     return () => {
       live = false;
     };
-  }, [portal, enteredTest, testComplete]);
+  }, [portal, enteredTest, testComplete, onExamPattern]);
 
   useEffect(() => {
     if (schoolKeyPick == null || schoolKeyPick === SCHOOL_KEY_PLATFORM) return;
@@ -283,7 +284,7 @@ export function ScanCamera({
           }}
         >
           <SelectTrigger id={id} className="h-11 w-full rounded-xl bg-white px-3.5 text-sm">
-            <SelectValue placeholder={patternHint} />
+            <SelectValue placeholder="Select exam pattern" />
           </SelectTrigger>
           <SelectContent>
             {patternOptions.map((option) => (
@@ -293,6 +294,7 @@ export function ScanCamera({
             ))}
           </SelectContent>
         </Select>
+        <p className="text-[11px] text-neutral-500">Choose {patternHint}.</p>
       </div>
     );
   }
@@ -567,13 +569,18 @@ export function ScanCamera({
         `Reading ${pageCount} student sheet${pageCount === 1 ? "" : "s"} · Test ID ${forcedTestId}`,
         { description: "Reading carries on in the background. Review sheets as they appear." },
       );
+      const jobPattern = examPattern || resolvedPattern;
+      if (!jobPattern) {
+        toast.error(`Choose the exam pattern (${patternHint}).`);
+        return;
+      }
       await startPdfJob(
         portal,
         {
           batchId,
           fileName: file.name,
           testId: forcedTestId,
-          examPattern: examPattern || resolvedPattern || "MPCB",
+          examPattern: jobPattern,
           pageCount,
           done: 0,
           finished: false,

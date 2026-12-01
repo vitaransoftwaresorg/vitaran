@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
 import { env } from "../config/env.js";
 import { AdminOperatorStatus } from "../generated/prisma/enums.js";
@@ -69,15 +69,22 @@ function invalidCredentials(): AppError {
   return new AppError(401, "Invalid email or password");
 }
 
+/** Changes whenever the password hash changes — revokes previously issued employee tokens. */
+function passwordVersion(passwordHash: string): string {
+  return createHash("sha256").update(passwordHash).digest("base64url").slice(0, 16);
+}
+
 function issueToken(
   config: AuthConfig,
   profile: AdminProfile,
+  passwordHash?: string,
 ): Promise<{ token: string; expiresAt: Date }> {
   const expiresAt = new Date(Date.now() + env.JWT_EXPIRES_IN_HOURS * 60 * 60 * 1000);
   return new SignJWT({
     role: ADMIN_ROLE,
     aid: profile.id,
     name: profile.name,
+    ...(passwordHash ? { pwv: passwordVersion(passwordHash) } : {}),
   })
     .setProtectedHeader({ alg: JWT_ALGORITHM })
     .setSubject(profile.email)
@@ -141,7 +148,7 @@ export async function loginAdmin(input: LoginInput): Promise<LoginResult> {
     role: ADMIN_ROLE,
     isRoot: false,
   };
-  const { token, expiresAt } = await issueToken(config, admin);
+  const { token, expiresAt } = await issueToken(config, admin, operator.passwordHash);
   return { token, expiresAt: expiresAt.toISOString(), admin };
 }
 
@@ -182,6 +189,14 @@ export async function verifyAdminToken(token: string): Promise<AdminProfile> {
       operator.email !== email
     ) {
       throw new Error("Operator is missing or disabled");
+    }
+    // Only enforce when the token carries pwv (issued after this feature).
+    // Legacy tokens without pwv stay valid so deploy does not log employees out.
+    if (
+      typeof payload.pwv === "string" &&
+      payload.pwv !== passwordVersion(operator.passwordHash)
+    ) {
+      throw new Error("Session was reset");
     }
 
     return {

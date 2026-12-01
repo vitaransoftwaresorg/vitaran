@@ -37,6 +37,7 @@ import { formatMarks, type ClassScan } from "@/types/scan";
 import type { Student, StudentDetail } from "@/types/student";
 import { StudentDetailView } from "@/features/students/student-detail-view";
 import { saveManualResultAction } from "./actions";
+import { AssignWalkInRollButton } from "./assign-walk-in-roll";
 import { ClassSheetExports } from "./class-sheet-exports";
 import { OmrCell } from "./omr-files";
 import { RankCardCell } from "./rank-card-files";
@@ -125,9 +126,15 @@ function buildRows(
   });
   const rankedRoster = byRank(columns, roster, classLevel);
 
-  // Walk-in / unregistered OMR rows (not on the roster) sit at the end of the class list.
+  // Walk-in / name-saved OMR rows (not on the roster, including blank rolls) sit at the end.
   const classCol = roles.indexOf("class");
+  const nameCol = roles.indexOf("name");
   const walkIns: BoardRow[] = [];
+  const blankWalkIns: ResultCell[][] = [];
+  for (const row of sheet?.rows ?? []) {
+    const roll = savedRoll >= 0 ? foldRoll(row[savedRoll]) : "";
+    if (!roll) blankWalkIns.push(row);
+  }
   for (const [roll, saved] of savedRows) {
     if (rosterRolls.has(roll)) continue;
     if (classCol >= 0) {
@@ -136,6 +143,17 @@ function buildRows(
     }
     walkIns.push({ key: `walk-in:${roll}`, cells: fromSaved(saved) });
   }
+  blankWalkIns.forEach((saved, index) => {
+    if (classCol >= 0) {
+      const text = String(saved[classCol] ?? "").trim();
+      if (text && !text.startsWith(String(classLevel))) return;
+    }
+    const name = nameCol >= 0 ? String(saved[nameCol] ?? "").trim() : "";
+    walkIns.push({
+      key: `walk-in:blank:${index}:${name || "unnamed"}`,
+      cells: fromSaved(saved),
+    });
+  });
   if (walkIns.length === 0) return rankedRoster;
   return [...rankedRoster, ...byRank(columns, walkIns, classLevel)];
 }
@@ -283,6 +301,28 @@ export function ClassResultsBoard({
       ),
     [columns, rows, path.classLevel],
   );
+  const emptyTargets = useMemo(() => {
+    const markCols = roles.flatMap((role, index) =>
+      role === "subject" || role === "total" ? [index] : [],
+    );
+    return students.filter((student) => {
+      const row = rows.find((item) => item.key === student.id);
+      if (!row) return true;
+      return !markCols.some((index) => numberCell(row.cells[index]) != null);
+    });
+  }, [students, rows, roles]);
+  const blankNameMatchIndex = useMemo(() => {
+    const counts = new Map<string, number>();
+    const indexes = new Map<string, number>();
+    for (const row of rows) {
+      if (!row.key.startsWith("walk-in:blank:")) continue;
+      const name = (nameCol >= 0 ? cellText(row.cells[nameCol]) : "").trim().toLowerCase();
+      const next = counts.get(name) ?? 0;
+      indexes.set(row.key, next);
+      counts.set(name, next + 1);
+    }
+    return indexes;
+  }, [rows, nameCol]);
   const visibleRows = useMemo(
     () =>
       rows
@@ -532,10 +572,24 @@ export function ClassResultsBoard({
                   <TableHead className="text-center text-xs font-bold uppercase">
                     OMR
                   </TableHead>
+                  {resultSet ? (
+                    <TableHead className="text-center text-xs font-bold uppercase">
+                      Assign
+                    </TableHead>
+                  ) : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {visibleRows.map(({ row, index: rowIndex }) => (
+                {visibleRows.map(({ row, index: rowIndex }) => {
+                  const isWalkIn = row.key.startsWith("walk-in:");
+                  const sourceRoll = rollCol >= 0 ? cellText(row.cells[rollCol]) : "";
+                  const sourceName = nameCol >= 0 ? cellText(row.cells[nameCol]) : "";
+                  const sourceMatchIndex = isWalkIn
+                    ? row.key.startsWith("walk-in:blank:")
+                      ? (blankNameMatchIndex.get(row.key) ?? 0)
+                      : 0
+                    : 0;
+                  return (
                   <TableRow key={row.key} onBlur={onRowBlur}>
                     {columns.map((label, index) => {
                       const role = roles[index] ?? null;
@@ -613,13 +667,38 @@ export function ClassResultsBoard({
                     </TableCell>
                     <TableCell className="px-1.5 py-1 text-center">
                       <OmrCell
-                        scan={scanByRoll.get(
-                          foldRoll(row.cells[roles.indexOf("roll")]),
-                        )}
+                        scan={
+                          scanByRoll.get(foldRoll(sourceRoll)) ??
+                          (isWalkIn && !sourceRoll
+                            ? scans.find(
+                                (scan) =>
+                                  !foldRoll(scan.rollNo) &&
+                                  scan.studentName.trim().toLowerCase() ===
+                                    sourceName.trim().toLowerCase(),
+                              )
+                            : undefined)
+                        }
                       />
                     </TableCell>
+                    {resultSet ? (
+                      <TableCell className="px-1.5 py-1 text-center">
+                        {isWalkIn ? (
+                          <AssignWalkInRollButton
+                            resultSetId={resultSet.id}
+                            classLevel={path.classLevel}
+                            sourceRoll={sourceRoll}
+                            sourceName={sourceName}
+                            sourceMatchIndex={sourceMatchIndex}
+                            emptyTargets={emptyTargets}
+                          />
+                        ) : (
+                          <span className="text-neutral-300">—</span>
+                        )}
+                      </TableCell>
+                    ) : null}
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
           </div>

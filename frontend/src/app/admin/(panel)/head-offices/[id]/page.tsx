@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Building2, ChevronRight, Mail, MapPin, Phone, School, User } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
+import { CredentialMailBar } from "@/features/auth/credential-mail-bar";
 import { HeadOfficeDetailActions } from "@/features/head-offices/head-office-detail-actions";
 import { SchoolStatusBadge } from "@/features/schools/school-status-badge";
 import { SchoolTypeBadge } from "@/features/schools/school-type-badge";
@@ -209,6 +210,15 @@ export default async function HeadOfficeDetailPage({
           </ul>
         )}
       </Panel>
+
+      <CredentialMailBar
+        loginEmail={office.accountEmail ?? office.contactEmail}
+        loginPhone={office.accountPhone ?? office.contactPhone}
+        password={office.password}
+        setPasswordHref={`/admin/head-offices/${office.id}/edit`}
+        recipientLabel="head office"
+        target={{ kind: "head-office", id: office.id }}
+      />
     </div>
   );
 }

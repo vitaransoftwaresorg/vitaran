@@ -9,8 +9,16 @@ import {
   getCurrentHeadOffice,
   headOfficeLogin,
 } from "../controllers/head-office-auth.controller.js";
-import { getCurrentSchool, schoolLogin } from "../controllers/school-auth.controller.js";
-import { getCurrentTeacher, teacherLogin } from "../controllers/teacher-auth.controller.js";
+import {
+  changeSchoolPasswordHandler,
+  getCurrentSchool,
+  schoolLogin,
+} from "../controllers/school-auth.controller.js";
+import {
+  changeTeacherPasswordHandler,
+  getCurrentTeacher,
+  teacherLogin,
+} from "../controllers/teacher-auth.controller.js";
 import {
   requireAdmin,
   requireHeadOffice,
@@ -26,6 +34,7 @@ import {
 } from "../middleware/rate-limit.js";
 import { validate } from "../middleware/validate.js";
 import {
+  changePasswordSchema,
   forgotPasswordRequestSchema,
   forgotPasswordVerifySchema,
   googleLoginSchema,
@@ -51,6 +60,12 @@ authRouter.post(
   schoolLogin,
 );
 authRouter.get("/school/me", requireSchool, getCurrentSchool);
+authRouter.post(
+  "/school/change-password",
+  requireSchool,
+  validate(changePasswordSchema),
+  changeSchoolPasswordHandler,
+);
 
 authRouter.post(
   "/teacher/login",
@@ -59,6 +74,12 @@ authRouter.post(
   teacherLogin,
 );
 authRouter.get("/teacher/me", requireTeacher, getCurrentTeacher);
+authRouter.post(
+  "/teacher/change-password",
+  requireTeacher,
+  validate(changePasswordSchema),
+  changeTeacherPasswordHandler,
+);
 
 authRouter.post(
   "/head-office/login",

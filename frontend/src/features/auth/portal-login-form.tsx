@@ -26,7 +26,6 @@ export function PortalLoginForm({
   const [mode, setMode] = useState<"login" | "forgot">("login");
   const [identifier, setIdentifier] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [forgotHint, setForgotHint] = useState<string | null>(null);
   const [forgotEmail, setForgotEmail] = useState("");
   const [state, formAction, pending] = useActionState<LoginFormState, FormData>(
     portalLogin,
@@ -40,30 +39,17 @@ export function PortalLoginForm({
 
   function startForgotPassword() {
     const value = identifier.trim();
-    if (!value) {
-      setForgotHint("Enter your login email above first, then click Forgot password.");
-      return;
-    }
-    if (!value.includes("@")) {
-      setForgotHint("Forgot password needs your login email (not a phone number). Enter it above.");
-      return;
-    }
-    setForgotHint(null);
-    setForgotEmail(value.toLowerCase());
+    // Prefill only when the sign-in field already looks like an email; never require password.
+    setForgotEmail(value.includes("@") ? value.toLowerCase() : "");
     setMode("forgot");
   }
 
   if (mode === "forgot") {
     return (
       <ForgotPasswordForm
-        initialEmail={forgotEmail}
-        autoRequest
+        initialEmail={forgotEmail || undefined}
         onBackToLogin={() => setMode("login")}
-        description={
-          compact
-            ? undefined
-            : "Using the email from the sign-in form. We only send a code if it matches a school or teacher account."
-        }
+        description="Enter your school or teacher login email. We send a one-time code, then email a new password."
       />
     );
   }
@@ -84,12 +70,6 @@ export function PortalLoginForm({
               <AlertDescription>{state?.message ?? googleError}</AlertDescription>
             </Alert>
           )}
-          {forgotHint && (
-            <Alert className="rounded-xl border-amber-200 bg-amber-50 text-amber-950">
-              <AlertCircle />
-              <AlertDescription>{forgotHint}</AlertDescription>
-            </Alert>
-          )}
 
           <Field data-invalid={identifierError ? true : undefined}>
             <FieldLabel htmlFor={identifierId}>Email or phone number</FieldLabel>
@@ -102,10 +82,7 @@ export function PortalLoginForm({
               autoFocus
               placeholder="you@example.com"
               value={identifier}
-              onChange={(event) => {
-                setIdentifier(event.target.value);
-                if (forgotHint) setForgotHint(null);
-              }}
+              onChange={(event) => setIdentifier(event.target.value)}
               aria-invalid={identifierError ? true : undefined}
               className={INPUT_CLASSES}
             />

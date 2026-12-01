@@ -2,7 +2,8 @@
 
 import { unstable_rethrow } from "next/navigation";
 import { ApiError } from "@/services/api-client";
-import { updateAdminSettings } from "@/services/settings";
+import { diagnoseLogin, resetLoginSessions, updateAdminSettings } from "@/services/settings";
+import type { LoginDiagnoseAccountType } from "@/types/login-diagnose";
 import type { UpdateAppSettingsInput } from "@/types/settings";
 
 export async function saveAdminSettingsAction(input: UpdateAppSettingsInput) {
@@ -15,5 +16,27 @@ export async function saveAdminSettingsAction(input: UpdateAppSettingsInput) {
     unstable_rethrow(error);
     if (error instanceof ApiError) return { ok: false as const, message: error.message };
     return { ok: false as const, message: "Could not save settings." };
+  }
+}
+
+export async function diagnoseLoginAction(type: LoginDiagnoseAccountType, query: string) {
+  try {
+    const account = await diagnoseLogin(type, query);
+    return { ok: true as const, account };
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof ApiError) return { ok: false as const, message: error.message };
+    return { ok: false as const, message: "Could not look up that account." };
+  }
+}
+
+export async function resetLoginSessionsAction(type: LoginDiagnoseAccountType, id: string) {
+  try {
+    const result = await resetLoginSessions(type, id);
+    return { ok: true as const, message: result.message };
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof ApiError) return { ok: false as const, message: error.message };
+    return { ok: false as const, message: "Could not reset sessions." };
   }
 }

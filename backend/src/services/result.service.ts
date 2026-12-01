@@ -8,6 +8,7 @@ import type {
 } from "../repositories/result.repository.js";
 import * as schoolRepository from "../repositories/school.repository.js";
 import {
+  type AssignWalkInResultInput,
   type ClassResultTemplateQuery,
   type ListResultSetsQuery,
   type ManualResultSheetInput,
@@ -692,6 +693,164 @@ export async function deleteResultSheet(id: string, classLevel: number) {
   });
 }
 
+function rowHasMarks(row: CellValue[], roles: ReturnType<typeof columnRole>[]) {
+  return roles.some(
+    (role, index) =>
+      (role === "subject" || role === "total") && numberCell(row[index]) != null,
+  );
+}
+
+/**
+ * Move a name-saved / walk-in result onto a roster registration that has no marks yet.
+ * Deletes the name-saved row and rebinds any matching blank OMR scan.
+ */
+export async function assignWalkInResult(
+  params: ResultSheetParams,
+  input: AssignWalkInResultInput,
+) {
+  const resultSet = await resultRepository.findResultSet({ id: params.id });
+  if (!resultSet) throw new AppError(404, "Result not found");
+
+  const sheet = await resultRepository.findResultSheet({
+    resultSetId: params.id,
+    classLevel: params.classLevel,
+  });
+  if (!sheet) throw new AppError(404, "Class result not found");
+
+  const columns = (sheet.columns as string[]) ?? [];
+  const roles = columns.map(columnRole);
+  const rollCol = roles.indexOf("roll");
+  const nameCol = roles.indexOf("name");
+  if (rollCol < 0) throw new AppError(400, "This sheet has no registration number column");
+
+  const rows = sheet.rows.map(({ values }) => values as CellValue[]);
+  const sourceRoll = foldRoll(input.sourceRoll);
+  const sourceName = input.sourceName.trim().toLowerCase();
+  const targetRoll = foldRoll(input.targetRoll);
+
+  const sourceMatches = rows
+    .map((row, index) => ({ row, index }))
+    .filter(({ row }) => {
+      const roll = foldRoll(row[rollCol]);
+      const name = nameCol >= 0 ? String(row[nameCol] ?? "").trim().toLowerCase() : "";
+      if (sourceRoll) return roll === sourceRoll;
+      return !roll && name === sourceName;
+    });
+  if (sourceMatches.length === 0) {
+    throw new AppError(404, "Name-saved result row not found");
+  }
+  const match = sourceMatches[input.sourceMatchIndex] ?? sourceMatches[0]!;
+  if (!rowHasMarks(match.row, roles)) {
+    throw new AppError(400, "That name-saved row has no marks to assign");
+  }
+
+  const target = await studentRepository.findActiveStudentInSchool(
+    resultSet.school.id,
+    targetRoll,
+  );
+  if (!target) {
+    throw new AppError(404, `No active student with registration ${targetRoll} at this school`);
+  }
+  if (target.classLevel !== params.classLevel) {
+    throw new AppError(
+      400,
+      `Registration ${targetRoll} is in class ${target.classLevel}, not class ${params.classLevel}`,
+    );
+  }
+
+  const targetAt = rows.findIndex((row) => foldRoll(row[rollCol]) === targetRoll);
+  if (targetAt >= 0 && rowHasMarks(rows[targetAt]!, roles)) {
+    throw new AppError(
+      409,
+      `Registration ${targetRoll} already has marks for this test. Clear them first, or pick an empty row.`,
+    );
+  }
+
+  const assigned: CellValue[] = columns.map((_, index) => match.row[index] ?? null);
+  roles.forEach((role, index) => {
+    const value = identityCell(role, {
+      rollNo: target.rollNo,
+      name: target.name,
+      classLevel: target.classLevel,
+      sectionName: target.section?.name ?? null,
+    });
+    if (value !== undefined) assigned[index] = value;
+  });
+
+  const nextRows = rows.filter((_, index) => index !== match.index);
+  if (targetAt >= 0) {
+    const adjustedTarget = targetAt > match.index ? targetAt - 1 : targetAt;
+    nextRows[adjustedTarget] = assigned;
+  } else {
+    nextRows.push(assigned);
+  }
+
+  const roster = await studentRepository.listSchoolRoster(resultSet.school.id);
+  const projected = projectSheetOntoRoster(
+    columns,
+    nextRows,
+    roster.map((student) => ({
+      rollNo: student.rollNo,
+      name: student.name,
+      classLevel: student.classLevel,
+      sectionName: student.section?.name ?? null,
+    })),
+    params.classLevel,
+  );
+
+  const caption = sheet.caption.length
+    ? sheet.caption
+    : defaultCaption(params.classLevel, resultSet.testNumber, resultSet.testId);
+
+  const programKey =
+    resultSet.programCode ??
+    `custom:${(resultSet.programName ?? "").toLowerCase().replace(/\s+/g, " ")}`;
+  await writeClassSheet(
+    {
+      schoolId: resultSet.school.id,
+      programCode: resultSet.programCode,
+      programName: resultSet.programName,
+      programKey,
+      testId: resultSet.testId,
+      testNumber: resultSet.testNumber,
+    },
+    resultSet.id,
+    params.classLevel,
+    caption,
+    columns,
+    projected,
+    sheet.fileName,
+  );
+
+  const scans = await scanRepository.findClassScansForRebind({
+    schoolId: resultSet.school.id,
+    testId: resultSet.testId,
+    classLevel: params.classLevel,
+    rollNo: sourceRoll,
+    studentName: input.sourceName,
+  });
+  const scan = scans[input.sourceMatchIndex] ?? scans[0];
+  if (scan) {
+    await scanRepository.rebindScanRoll(scan.id, {
+      rollNo: target.rollNo,
+      studentId: target.id,
+      studentName: target.name,
+    });
+  }
+
+  notifyContentChanged({
+    kind: KIND,
+    schoolId: resultSet.school.id,
+    adminOnly: !resultSet.published,
+  });
+
+  return {
+    ok: true as const,
+    targetRoll: target.rollNo,
+    targetName: target.name,
+  };
+}
+
 /**
  * Drop registration numbers from every result sheet at the school and recalculate ranks.
  * Empty class sheets (and empty result sets) are removed.
@@ -802,9 +961,14 @@ function projectSheetOntoRoster(
   const rollCol = roles.indexOf("roll");
   const classCol = roles.indexOf("class");
   const byRoll = new Map<string, CellValue[]>();
+  const blankWalkIns: CellValue[][] = [];
   for (const row of sheetRows) {
     const roll = rollCol >= 0 ? foldRoll(row[rollCol]) : "";
-    if (roll) byRoll.set(roll, row);
+    if (!roll) {
+      blankWalkIns.push(row);
+      continue;
+    }
+    byRoll.set(roll, row);
   }
 
   const classRoster = roster.filter((student) => student.classLevel === classLevel);
@@ -823,6 +987,13 @@ function projectSheetOntoRoster(
   const walkInRows: CellValue[][] = [];
   for (const [roll, saved] of byRoll) {
     if (rosterRolls.has(roll)) continue;
+    if (classCol >= 0) {
+      const text = String(saved[classCol] ?? "").trim();
+      if (text && !text.startsWith(String(classLevel))) continue;
+    }
+    walkInRows.push(columns.map((_, index) => saved[index] ?? null));
+  }
+  for (const saved of blankWalkIns) {
     if (classCol >= 0) {
       const text = String(saved[classCol] ?? "").trim();
       if (text && !text.startsWith(String(classLevel))) continue;
