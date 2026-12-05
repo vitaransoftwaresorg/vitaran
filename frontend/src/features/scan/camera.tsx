@@ -27,7 +27,7 @@ import { DocumentScanner } from "./document-scanner";
 import { OmrRollRecovery } from "./omr-roll-recovery";
 import type { OmrStudentMatch } from "./omr-student-actions";
 import { requestTiltPermission } from "./phone-tilt";
-import { majorityWalkInFromBatch } from "./batch-store";
+import { getOmScanSetup, majorityWalkInFromBatch, setOmScanSetup } from "./batch-store";
 import { canRecoverRoll, normalizeRollNo, ROLL_LENGTH, rollInput } from "./roll-helpers";
 import { FULL_PAGE_QUAD, type SheetQuad } from "./sheet-detect";
 import { getOmrUploadAuthAction } from "./upload-auth";
@@ -177,11 +177,15 @@ export function ScanCamera({
    * Admin only when school keys exist for the test ID.
    * `null` = not chosen yet; platform sentinel = platform key; else school key id.
    */
-  const [schoolKeyPick, setSchoolKeyPick] = useState<string | null>(null);
+  const [schoolKeyPick, setSchoolKeyPick] = useState<string | null>(
+    () => getOmScanSetup().schoolKeyPick,
+  );
   const [rollError, setRollError] = useState<string | null>(null);
   const [rollMatches, setRollMatches] = useState<OmrStudentMatch[]>([]);
   const [rollHint, setRollHint] = useState("");
   const retryRef = useRef<{ source: Blob; corners?: SheetQuad; previewId?: string } | null>(null);
+  /** Tracks last test ID we checked — only reset pattern/key when the ID actually changes. */
+  const prevTestRef = useRef(testId.trim());
   const enteredTest = testId.trim();
   const testComplete = TEST_ID_PATTERN.test(enteredTest);
   const checked = testComplete && testCheck?.value === enteredTest ? testCheck : null;
@@ -208,24 +212,35 @@ export function ScanCamera({
 
   useEffect(() => {
     if (!checked?.ok || !examPattern) return;
+    // Wait until options exist — remounting a saved session must not wipe the pattern.
+    if (patternOptions.length === 0) return;
     if (patternOptions.some((row) => row.value === examPattern)) return;
     onExamPattern?.("");
   }, [checked?.ok, examPattern, onExamPattern, patternOptions]);
 
   useEffect(() => {
     if (!testComplete) return;
+    const switched = prevTestRef.current !== enteredTest;
+    if (switched) {
+      prevTestRef.current = enteredTest;
+      // Switching to a different test ID → clear pickers (keep them when remounting same session).
+      setSchoolKeyPick(null);
+      setOmScanSetup({ schoolKeyPick: null });
+      onExamPattern?.("");
+    }
     let live = true;
     void checkTestIdAction(portal, enteredTest).then((result) => {
       if (!live) return;
       setTestCheck(toCheckState(enteredTest, result));
-      // New test ID → clear pickers (no defaults).
-      setSchoolKeyPick(null);
-      onExamPattern?.("");
     });
     return () => {
       live = false;
     };
   }, [portal, enteredTest, testComplete, onExamPattern]);
+
+  useEffect(() => {
+    setOmScanSetup({ schoolKeyPick });
+  }, [schoolKeyPick]);
 
   useEffect(() => {
     if (schoolKeyPick == null || schoolKeyPick === SCHOOL_KEY_PLATFORM) return;

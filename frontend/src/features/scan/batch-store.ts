@@ -144,3 +144,31 @@ export function subscribeScanBatch(listener: () => void) {
     listeners.delete(listener);
   };
 }
+
+/**
+ * Mobile (and board) scan setup — survives client navigations to /review and back
+ * so examiners enter Test ID + pattern once, then scan/save one sheet at a time.
+ */
+export type OmScanSetup = {
+  testId: string;
+  examPattern: "" | "MPCB" | "PCB" | "MPC" | "MATH" | "SCI" | "MS";
+  schoolKeyPick: string | null;
+};
+
+let scanSetup: OmScanSetup = {
+  testId: "",
+  examPattern: "",
+  schoolKeyPick: null,
+};
+
+export function getOmScanSetup(): OmScanSetup {
+  return scanSetup;
+}
+
+export function setOmScanSetup(patch: Partial<OmScanSetup>) {
+  scanSetup = { ...scanSetup, ...patch };
+}
+
+export function clearOmScanSetup() {
+  scanSetup = { testId: "", examPattern: "", schoolKeyPick: null };
+}

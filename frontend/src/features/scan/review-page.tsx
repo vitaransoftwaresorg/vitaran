@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  ArrowLeft,
   Camera,
   Check,
   ChevronDown,
@@ -24,6 +25,7 @@ import { fetchOriginalSheetDirect, fetchPreviewSheetDirect } from "./client-uplo
 import { keyHasMcq, ReadVsKeyTable } from "./read-vs-key-table";
 import { getOmrUploadAuthAction } from "./upload-auth";
 import {
+  clearScanBatch,
   getPdfJob,
   getScanBatch,
   removeScanBatchAt,
@@ -82,11 +84,12 @@ export function ScanReviewPage({ portal }: { portal: ScanPortal }) {
   // A PDF still being read can have one sheet so far; it is still a batch.
   const single = batch.length === 1 && !pdfJob;
 
-  // Keep unsaved previews on the list — Save / Save all on the board write results.
-  const goBack = useCallback(() => {
+  /** Keep Test ID session; discard this unsaved sheet and return to camera. */
+  const goBackToScan = useCallback(() => {
+    if (single) clearScanBatch();
     router.push(base);
-  }, [router, base]);
-  useRegisterInPageBack(goBack);
+  }, [router, base, single]);
+  useRegisterInPageBack(goBackToScan);
 
   const goTo = useCallback(
     (next: number) => {
@@ -123,6 +126,7 @@ export function ScanReviewPage({ portal }: { portal: ScanPortal }) {
       const remaining = removeScanBatchAt(resolvedIndex);
       router.refresh();
       if (!remaining.length) {
+        // Back to camera with the same Test ID + pattern — ready for the next sheet.
         router.push(base);
         return;
       }
@@ -155,18 +159,18 @@ export function ScanReviewPage({ portal }: { portal: ScanPortal }) {
         className={cn(compact && "h-11 w-full")}
       >
         {saving ? <Loader2 className="animate-spin" /> : <Check />}
-        Save this sheet
+        {compact ? "Save & scan next" : "Save this sheet"}
       </Button>
       {single ? (
         <Button
           type="button"
           variant="outline"
-          onClick={goBack}
+          onClick={goBackToScan}
           disabled={saving}
           className={cn(compact && "h-11 w-full")}
         >
-          <Camera />
-          Scan next
+          {compact ? <ArrowLeft /> : <Camera />}
+          {compact ? "Back without saving" : "Back to list"}
         </Button>
       ) : (
         <div className="flex flex-wrap items-center gap-2">

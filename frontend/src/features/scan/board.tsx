@@ -8,10 +8,13 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { commitScanAction, commitScansAction, previewScanAction } from "./actions";
 import {
+  clearOmScanSetup,
   clearScanBatch,
+  getOmScanSetup,
   getPdfJob,
   getScanBatch,
   removeScanBatchById,
+  setOmScanSetup,
   setScanBatch,
   subscribeScanBatch,
 } from "./batch-store";
@@ -57,12 +60,16 @@ export function ScanBoard({ portal }: { portal: ScanPortal }) {
   const [saveProgress, setSaveProgress] = useState({ done: 0, total: 0 });
   const [queued, setQueued] = useState(0);
   const [cameraKey, setCameraKey] = useState(0);
-  // Owned by this page, so opening it any way (back from review, refresh, menu) starts with an empty test ID.
-  const [testId, setTestId] = useState("");
+  // Kept in memory across /review navigations so mobile can scan → save → scan next.
+  const [testId, setTestId] = useState(() => getOmScanSetup().testId);
   const [examPattern, setExamPattern] = useState<
     "" | "MPCB" | "PCB" | "MPC" | "MATH" | "SCI" | "MS"
-  >("");
+  >(() => getOmScanSetup().examPattern);
   const restRef = useRef<ScanQueueItem[]>([]);
+
+  useEffect(() => {
+    setOmScanSetup({ testId, examPattern });
+  }, [testId, examPattern]);
 
   useEffect(
     () =>
@@ -98,18 +105,25 @@ export function ScanBoard({ portal }: { portal: ScanPortal }) {
     restRef.current = [];
   }, []);
 
-  function openReview(index: number) {
-    // Next keeps this page's state for back navigation, so empty the field before leaving for review.
+  /** Leave the scan session entirely (new test / leave OMR). */
+  const endScanSession = useCallback(() => {
+    clearReview();
+    clearOmScanSetup();
     setTestId("");
+    setExamPattern("");
+    setCameraKey((key) => key + 1);
+  }, [clearReview]);
+
+  function openReview(index: number) {
     router.push(`${base}/review?i=${index}`);
   }
 
   /** Preview only — results are written when the user clicks Save / Save all. */
   function onScanned(result: ScanPreview) {
     // Mobile: one sheet at a time — open the single-sheet preview, never a batch table.
+    // Keep Test ID + pattern so Save → Scan next stays in the same session.
     if (phone) {
       setScanBatch([result]);
-      setTestId("");
       router.push(`${base}/review?i=0`);
       return;
     }
@@ -271,17 +285,38 @@ export function ScanBoard({ portal }: { portal: ScanPortal }) {
       }
     >
       {showCamera ? (
-        <ScanCamera
-          key={cameraKey}
-          portal={portal}
-          onScanned={onScanned}
-          onQueued={onQueued}
-          scanAction={(form) => previewScanAction(portal, form)}
-          testId={testId}
-          onTestId={setTestId}
-          examPattern={examPattern}
-          onExamPattern={setExamPattern}
-        />
+        <div className="space-y-3">
+          {phone && testId.trim() && examPattern ? (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold tracking-wider text-emerald-800 uppercase">
+                  Ready to scan
+                </p>
+                <p className="truncate text-sm font-semibold tabular-nums text-emerald-950">
+                  Test ID {testId.trim()} · {examPattern}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={endScanSession}
+                className="shrink-0 text-xs font-semibold text-emerald-900 underline-offset-2 hover:underline"
+              >
+                Change test
+              </button>
+            </div>
+          ) : null}
+          <ScanCamera
+            key={cameraKey}
+            portal={portal}
+            onScanned={onScanned}
+            onQueued={onQueued}
+            scanAction={(form) => previewScanAction(portal, form)}
+            testId={testId}
+            onTestId={setTestId}
+            examPattern={examPattern}
+            onExamPattern={setExamPattern}
+          />
+        </div>
       ) : null}
 
       <div
@@ -491,7 +526,7 @@ function MobileSheetPreview({
       <div className="flex flex-col gap-2">
         <Button type="button" onClick={onSave} disabled={saving} className="h-11 w-full">
           {saving ? <Loader2 className="animate-spin" /> : <Check />}
-          Save this sheet
+          Save & scan next
         </Button>
         <Button type="button" variant="outline" onClick={onPreview} disabled={saving} className="h-11 w-full">
           <Eye />
@@ -499,7 +534,7 @@ function MobileSheetPreview({
         </Button>
         <Button type="button" variant="ghost" onClick={onDiscard} disabled={saving} className="h-11 w-full">
           <Trash2 />
-          Discard and scan next
+          Discard sheet
         </Button>
       </div>
     </div>

@@ -522,15 +522,17 @@ export function BulkStudentForm({
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-brand-200 bg-brand-50/40 px-3 py-2.5">
-        <FileSpreadsheet className="size-5 shrink-0 text-brand-700" />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-brand-950">Load from Excel (draft)</p>
-          <p className="text-xs text-neutral-500">
-            Fills the table only — click Save to store students. Reg No * ·{" "}
-            {perRowSection ? "Section * · " : ""}name/parent optional · up to {MAX_IMPORT_ROWS}
-            {perRowSection ? " · mix sections in one file" : ""}
-          </p>
+      <div className="space-y-3 rounded-xl border border-dashed border-brand-200 bg-brand-50/40 p-3 sm:flex sm:items-center sm:gap-3 sm:space-y-0 sm:px-3 sm:py-2.5">
+        <div className="flex min-w-0 items-start gap-2.5 sm:flex-1">
+          <FileSpreadsheet className="mt-0.5 size-5 shrink-0 text-brand-700" />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-brand-950">Load from Excel (draft)</p>
+            <p className="mt-0.5 text-xs leading-snug text-neutral-500">
+              Fills the table only — click Save to store students. Reg No * ·{" "}
+              {perRowSection ? "Section * · " : ""}name/parent optional · up to {MAX_IMPORT_ROWS}
+              {perRowSection ? " · mix sections in one file" : ""}
+            </p>
+          </div>
         </div>
         <input
           ref={fileRef}
@@ -543,27 +545,29 @@ export function BulkStudentForm({
             if (file) void importFile(file);
           }}
         />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="gap-1.5"
-          disabled={templateBusy}
-          onClick={() => void downloadTemplate()}
-        >
-          {templateBusy ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-          Excel template
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          className="gap-1.5"
-          disabled={importing || pending}
-          onClick={() => fileRef.current?.click()}
-        >
-          {importing ? <Loader2 className="size-4 animate-spin" /> : <FileSpreadsheet className="size-4" />}
-          {importing ? "Reading…" : "Load Excel"}
-        </Button>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-10 gap-1.5 sm:h-8"
+            disabled={templateBusy}
+            onClick={() => void downloadTemplate()}
+          >
+            {templateBusy ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+            Excel template
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="h-10 gap-1.5 sm:h-8"
+            disabled={importing || pending}
+            onClick={() => fileRef.current?.click()}
+          >
+            {importing ? <Loader2 className="size-4 animate-spin" /> : <FileSpreadsheet className="size-4" />}
+            {importing ? "Reading…" : "Load Excel"}
+          </Button>
+        </div>
       </div>
 
       {importNote ? (
@@ -573,7 +577,130 @@ export function BulkStudentForm({
         </p>
       ) : null}
 
-      <div className="overflow-hidden rounded-xl border border-brand-200 bg-white shadow-[0_4px_16px_-8px_rgb(25_28_95/0.18)]">
+      {/* Mobile: stacked student cards */}
+      <div className="space-y-3 md:hidden">
+        {rows.map((row, index) => {
+          const errors = displayRowErrors[index] ?? {};
+          const hasErrors = Object.keys(errors).length > 0;
+          return (
+            <div
+              key={row.key}
+              className={cn(
+                "rounded-xl border bg-white p-3 shadow-[0_4px_16px_-8px_rgb(25_28_95/0.18)]",
+                hasErrors ? "border-red-200 bg-red-50/30" : "border-brand-200",
+              )}
+            >
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+                  Student {index + 1}
+                </p>
+                <button
+                  type="button"
+                  className="flex size-8 items-center justify-center rounded-md text-neutral-400 hover:bg-red-50 hover:text-red-700 disabled:opacity-40"
+                  disabled={rows.length <= 1}
+                  onClick={() => removeRow(row.key)}
+                  aria-label={`Remove student ${index + 1}`}
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+              <div className="space-y-2.5">
+                <Field data-invalid={errors.rollNo ? true : undefined}>
+                  <FieldLabel className="text-xs">Reg No *</FieldLabel>
+                  <Input
+                    value={row.rollNo}
+                    inputMode="numeric"
+                    maxLength={7}
+                    placeholder="7 digits"
+                    className="h-10"
+                    aria-invalid={errors.rollNo ? true : undefined}
+                    onChange={(e) =>
+                      updateRow(row.key, {
+                        rollNo: e.currentTarget.value.replace(/\D/g, "").slice(0, 7),
+                      })
+                    }
+                  />
+                  {errors.rollNo ? <FieldError>{errors.rollNo}</FieldError> : null}
+                </Field>
+                {perRowSection ? (
+                  <Field data-invalid={errors.sectionId ? true : undefined}>
+                    <FieldLabel className="text-xs">Section *</FieldLabel>
+                    <Select
+                      value={row.sectionId === NONE ? null : row.sectionId}
+                      items={sectionItems}
+                      onValueChange={(v) => updateRow(row.key, { sectionId: v ?? NONE })}
+                    >
+                      <SelectTrigger
+                        className="h-10 w-full"
+                        aria-invalid={errors.sectionId ? true : undefined}
+                      >
+                        <SelectValue placeholder="Section" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {sectionItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label.replace(/^Section\s+/i, "")}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {errors.sectionId ? <FieldError>{errors.sectionId}</FieldError> : null}
+                  </Field>
+                ) : null}
+                <Field data-invalid={errors.name ? true : undefined}>
+                  <FieldLabel className="text-xs">Student name (optional)</FieldLabel>
+                  <Input
+                    value={row.name}
+                    className="h-10"
+                    placeholder="optional"
+                    aria-invalid={errors.name ? true : undefined}
+                    autoCapitalize="words"
+                    onChange={(e) => updateRow(row.key, { name: capitalizeInput(e.currentTarget) })}
+                  />
+                  {errors.name ? <FieldError>{errors.name}</FieldError> : null}
+                </Field>
+                <div className="grid grid-cols-1 gap-2.5">
+                  <Field data-invalid={errors.parentName ? true : undefined}>
+                    <FieldLabel className="text-xs">Parent name</FieldLabel>
+                    <Input
+                      value={row.parentName}
+                      className="h-10"
+                      placeholder="optional"
+                      aria-invalid={errors.parentName ? true : undefined}
+                      autoCapitalize="words"
+                      onChange={(e) =>
+                        updateRow(row.key, { parentName: capitalizeInput(e.currentTarget) })
+                      }
+                    />
+                    {errors.parentName ? <FieldError>{errors.parentName}</FieldError> : null}
+                  </Field>
+                  <Field data-invalid={errors.parentPhone ? true : undefined}>
+                    <FieldLabel className="text-xs">Parent mobile</FieldLabel>
+                    <Input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={row.parentPhone}
+                      className="h-10"
+                      placeholder="optional"
+                      aria-invalid={errors.parentPhone ? true : undefined}
+                      onChange={(e) =>
+                        updateRow(row.key, {
+                          parentPhone: toPhoneDigits(e.currentTarget.value),
+                        })
+                      }
+                    />
+                    {errors.parentPhone ? <FieldError>{errors.parentPhone}</FieldError> : null}
+                  </Field>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Desktop: spreadsheet table */}
+      <div className="hidden overflow-hidden rounded-xl border border-brand-200 bg-white shadow-[0_4px_16px_-8px_rgb(25_28_95/0.18)] md:block">
         <div className="max-h-[70vh] overflow-auto">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead className="sticky top-0 z-10 border-b border-brand-100 bg-brand-50 text-[11px] font-semibold tracking-wider text-neutral-500 uppercase">
@@ -701,25 +828,32 @@ export function BulkStudentForm({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          className="gap-1.5"
-          onClick={() => addRows(1)}
-        >
-          <Plus className="size-4" />
-          Add row
-        </Button>
-        <Button type="button" variant="outline" className="gap-1.5" onClick={() => addRows(10)}>
-          <Plus className="size-4" />
-          Add 10 rows
-        </Button>
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10 gap-1.5 sm:h-9"
+            onClick={() => addRows(1)}
+          >
+            <Plus className="size-4" />
+            Add row
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-10 gap-1.5 sm:h-9"
+            onClick={() => addRows(10)}
+          >
+            <Plus className="size-4" />
+            Add 10 rows
+          </Button>
+        </div>
         {filledCount > 0 ? (
           <Button
             type="button"
             variant="outline"
-            className="gap-1.5 text-red-700 hover:bg-red-50 hover:text-red-800"
+            className="h-10 gap-1.5 text-red-700 hover:bg-red-50 hover:text-red-800 sm:h-9"
             disabled={pending}
             onClick={() => {
               const defaultSection = fixedSection || sectionId !== NONE ? sectionId : NONE;
@@ -735,7 +869,7 @@ export function BulkStudentForm({
         <Button
           type="button"
           disabled={pending || filledCount === 0 || liveErrorCount > 0}
-          className="gap-1.5"
+          className="h-11 gap-1.5 sm:h-9"
           title={
             liveErrorCount > 0
               ? `Resolve all ${liveIssueCount} error${liveIssueCount === 1 ? "" : "s"} before saving`
@@ -750,7 +884,7 @@ export function BulkStudentForm({
               ? `Save ${filledCount} students`
               : "Save student"}
         </Button>
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs leading-snug text-neutral-500 sm:max-w-sm">
           {liveErrorCount > 0
             ? `Fix every highlighted field (${liveIssueCount} error${liveIssueCount === 1 ? "" : "s"}) — nothing is saved until then.`
             : "Excel loads a draft only — students are stored when you click Save. Blank rows are skipped."}
