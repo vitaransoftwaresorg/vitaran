@@ -454,13 +454,12 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
     setErrors((prev) => ({ ...prev, subjects: undefined }));
   }, [programId, classLevel]);
 
-  /** Opens the school Students drive for this class — same roster Results uses. */
+  /** Opens the Students drive for this class — same roster Results uses. */
   function classStudentsHref(level: number, section: string, kind: "section" | "whole") {
     if (!schoolId) return teachersHref;
     const params = new URLSearchParams({
       school: schoolId,
       class: String(level),
-      from: "school",
     });
     // Whole class → full class roster. Named section keeps a section filter.
     if (kind === "section" && section.trim()) {
@@ -774,7 +773,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
   }
 
   const studentsSchoolHref = schoolId
-    ? `${STUDENTS_PATH}?${new URLSearchParams({ school: schoolId, from: "school" })}`
+    ? `${STUDENTS_PATH}?${new URLSearchParams({ school: schoolId })}`
     : null;
 
   const classSelectItems = useMemo(

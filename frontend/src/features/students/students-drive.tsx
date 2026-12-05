@@ -27,39 +27,28 @@ type StudentsDriveProps = {
   students?: Student[];
   pagination?: Pagination;
   listParams?: Record<string, string | number | undefined | null>;
-  /**
-   * Opened from a school profile (`?from=school`).
-   * Otherwise treated as opened from the Students page.
-   */
-  fromSchool?: boolean;
 };
 
 function studentsQuery(
   schoolId: string,
-  opts?: { classLevel?: number; section?: string; fromSchool?: boolean },
+  opts?: { classLevel?: number; section?: string },
 ) {
   const params = new URLSearchParams({ school: schoolId });
   if (opts?.classLevel != null) params.set("class", String(opts.classLevel));
   if (opts?.section) params.set("section", displaySectionName(opts.section));
-  if (opts?.fromSchool) params.set("from", "school");
   return `${STUDENTS_PATH}?${params}`;
 }
 
-function schoolHref(schoolId: string, fromSchool?: boolean) {
-  return studentsQuery(schoolId, { fromSchool });
+function schoolHref(schoolId: string) {
+  return studentsQuery(schoolId);
 }
 
-function classHref(schoolId: string, classLevel: number, fromSchool?: boolean) {
-  return studentsQuery(schoolId, { classLevel, fromSchool });
+function classHref(schoolId: string, classLevel: number) {
+  return studentsQuery(schoolId, { classLevel });
 }
 
-function sectionHref(
-  schoolId: string,
-  classLevel: number,
-  section: string,
-  fromSchool?: boolean,
-) {
-  return studentsQuery(schoolId, { classLevel, section, fromSchool });
+function sectionHref(schoolId: string, classLevel: number, section: string) {
+  return studentsQuery(schoolId, { classLevel, section });
 }
 
 function sectionsForClass(
@@ -165,7 +154,6 @@ export function StudentsDrive({
   students = [],
   pagination,
   listParams,
-  fromSchool = false,
 }: StudentsDriveProps) {
   const school = schools.find((item) => item.id === schoolId);
   const setDrivePath = useSetDrivePathCrumbs();
@@ -173,23 +161,17 @@ export function StudentsDrive({
   useEffect(() => {
     if (!setDrivePath) return;
     if (schoolId && school) {
-      const schoolStudentsHref = schoolHref(school.id, fromSchool);
-      // Students page: stay in Students drive. School page: School profile › Students.
-      const crumbs: DriveCrumb[] = fromSchool
-        ? [
-            { label: school.name, href: `/admin/schools/${school.id}` },
-            { label: "Students", href: schoolStudentsHref },
-          ]
-        : [{ label: school.name, href: schoolStudentsHref }];
+      // Stay inside Students drive — never jump into Schools profile crumbs.
+      const crumbs: DriveCrumb[] = [{ label: school.name, href: schoolHref(school.id) }];
       if (classLevel != null) {
         crumbs.push({
           label: `Class ${classLevel}`,
-          href: classHref(school.id, classLevel, fromSchool),
+          href: classHref(school.id, classLevel),
         });
         if (section) {
           crumbs.push({
             label: `Section ${displaySectionName(section)}`,
-            href: sectionHref(school.id, classLevel, section, fromSchool),
+            href: sectionHref(school.id, classLevel, section),
           });
         }
       }
@@ -197,22 +179,16 @@ export function StudentsDrive({
       return () => setDrivePath([]);
     }
     setDrivePath([]);
-  }, [school, schoolId, classLevel, section, fromSchool, setDrivePath]);
+  }, [school, schoolId, classLevel, section, setDrivePath]);
 
   if (schoolId && school && classLevel != null && !section) {
     const sectionFolders = sectionsForClass(organization, classLevel);
     if (sectionFolders.length > 0) {
-      const breadcrumbs: DriveCrumb[] = fromSchool
-        ? [
-            { label: school.name, href: `/admin/schools/${school.id}` },
-            { label: "Students", href: schoolHref(school.id, true) },
-            { label: `Class ${classLevel}`, href: classHref(school.id, classLevel, true) },
-          ]
-        : [
-            { label: "Students", href: STUDENTS_PATH },
-            { label: school.name, href: schoolHref(school.id) },
-            { label: `Class ${classLevel}`, href: classHref(school.id, classLevel) },
-          ];
+      const breadcrumbs: DriveCrumb[] = [
+        { label: "Students", href: STUDENTS_PATH },
+        { label: school.name, href: schoolHref(school.id) },
+        { label: `Class ${classLevel}`, href: classHref(school.id, classLevel) },
+      ];
       const items: DriveItem[] = sectionFolders.map((folder) => {
         const roster = studentsInClass(students, classLevel, folder.label, {
           sectionIds: folder.sectionId ? [folder.sectionId] : undefined,
@@ -223,13 +199,13 @@ export function StudentsDrive({
           id: folder.sectionId ?? `${classLevel}-${folder.label}`,
           name: `Section ${folder.label}`,
           kind: "folder" as const,
-          href: sectionHref(school.id, classLevel, folder.label, fromSchool),
+          href: sectionHref(school.id, classLevel, folder.label),
           detail: rosterDetail || "Empty",
         };
       });
       return (
         <DriveBrowser
-          key={`school:${school.id}:class:${classLevel}:from=${fromSchool ? "school" : "students"}`}
+          key={`school:${school.id}:class:${classLevel}`}
           breadcrumbs={breadcrumbs}
           items={items}
           emptyText="No sections set up for this class"
@@ -250,7 +226,7 @@ export function StudentsDrive({
         mode="admin"
         subjects={subjectsForClassLevel(classLevel)}
         emptyMessage={emptyRosterMessage(section, classCount)}
-        scopeKey={`admin:${school.id}:${classLevel}:${section ?? ""}:${fromSchool ? "s" : "d"}`}
+        scopeKey={`admin:${school.id}:${classLevel}:${section ?? ""}`}
         pagination={
           pagination ? (
             <ListPagination
@@ -260,7 +236,6 @@ export function StudentsDrive({
                 school: school.id,
                 class: classLevel,
                 section,
-                ...(fromSchool ? { from: "school" } : {}),
                 ...listParams,
               }}
               noun="students"
@@ -274,15 +249,10 @@ export function StudentsDrive({
 
   if (schoolId && school) {
     const folders = classFoldersForSchool(organization, students);
-    const breadcrumbs: DriveCrumb[] = fromSchool
-      ? [
-          { label: school.name, href: `/admin/schools/${school.id}` },
-          { label: "Students", href: schoolHref(school.id, true) },
-        ]
-      : [
-          { label: "Students", href: STUDENTS_PATH },
-          { label: school.name, href: schoolHref(school.id) },
-        ];
+    const breadcrumbs: DriveCrumb[] = [
+      { label: "Students", href: STUDENTS_PATH },
+      { label: school.name, href: schoolHref(school.id) },
+    ];
 
     const items: DriveItem[] = folders.map((folder) => {
       const programDetail = folder.programs.map((name) => programLabel(name, name)).join(", ");
@@ -299,14 +269,14 @@ export function StudentsDrive({
         id: folder.key,
         name: `Class ${folder.classLevel}`,
         kind: "folder" as const,
-        href: classHref(school.id, folder.classLevel, fromSchool),
+        href: classHref(school.id, folder.classLevel),
         detail: [programDetail, sectionDetail, countDetail].filter(Boolean).join(" · "),
       };
     });
 
     return (
       <DriveBrowser
-        key={`school:${school.id}:from=${fromSchool ? "school" : "students"}`}
+        key={`school:${school.id}`}
         breadcrumbs={breadcrumbs}
         items={items}
         emptyText="No classes set up yet"

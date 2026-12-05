@@ -9,10 +9,13 @@ function rosterHref(student: {
   classLevel: number;
   sectionName: string | null;
 }) {
-  return `/admin/schools/students?${new URLSearchParams({
+  const params = new URLSearchParams({
     school: student.schoolId,
     class: String(student.classLevel),
-  })}`;
+  });
+  const section = student.sectionName?.trim();
+  if (section) params.set("section", section.toUpperCase());
+  return `/admin/schools/students?${params}`;
 }
 
 export default async function AdminStudentDetailPage({ params }: Props) {

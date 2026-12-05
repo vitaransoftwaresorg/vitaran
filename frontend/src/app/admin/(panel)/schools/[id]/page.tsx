@@ -74,7 +74,8 @@ export default async function SchoolDetailsPage({ params }: PageProps<"/admin/sc
     getAdminSchoolStudentCounts(school.id),
   ]);
   const teachersHref = `/admin/teachers?school=${encodeURIComponent(school.id)}&from=school`;
-  const studentsHref = `${STUDENTS_PATH}?school=${encodeURIComponent(school.id)}&from=school`;
+  // Open Students drive without ?from=school so Schools ↔ Students nav stays separate.
+  const studentsHref = `${STUDENTS_PATH}?school=${encodeURIComponent(school.id)}`;
   const enrolled = rosterTotal(rosterCounts);
   const seatsUsedLabel =
     strength.studentStrength == null

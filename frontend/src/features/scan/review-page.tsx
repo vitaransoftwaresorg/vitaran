@@ -219,7 +219,7 @@ export function ScanReviewPage({ portal }: { portal: ScanPortal }) {
               {single ? (
                 <Button type="button" variant="outline" onClick={goBack} disabled={saving}>
                   <Camera />
-                  Back to list
+                  Scan next
                 </Button>
               ) : (
                 <>

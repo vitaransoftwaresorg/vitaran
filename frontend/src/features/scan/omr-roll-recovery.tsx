@@ -293,7 +293,7 @@ export function OmrRollRecovery({
           maxLength={ROLL_LENGTH}
           value={rollNo}
           disabled={busy}
-          placeholder="Reg no"
+          placeholder="Search reg no"
           aria-label={prompt}
           className={cn(
             "h-7 w-[7.5rem] shrink-0 rounded-md border bg-white px-2 text-xs tracking-widest tabular-nums",

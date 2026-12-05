@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Loader2, ScanLine } from "lucide-react";
+import { ArrowLeft, Check, Eye, Loader2, ScanLine, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { commitScanAction, commitScansAction, previewScanAction } from "./actions";
 import {
@@ -105,6 +106,13 @@ export function ScanBoard({ portal }: { portal: ScanPortal }) {
 
   /** Preview only — results are written when the user clicks Save / Save all. */
   function onScanned(result: ScanPreview) {
+    // Mobile: one sheet at a time — open the single-sheet preview, never a batch table.
+    if (phone) {
+      setScanBatch([result]);
+      setTestId("");
+      router.push(`${base}/review?i=0`);
+      return;
+    }
     setScanBatch([...getScanBatch(), result]);
     void drainPhotoQueue();
   }
@@ -206,8 +214,10 @@ export function ScanBoard({ portal }: { portal: ScanPortal }) {
     }
   }
 
-  const showCamera = batch.length === 0 && !job;
+  // Phone keeps the camera when nothing is waiting; desktop hides it while a batch/PDF is open.
+  const showCamera = phone ? !job && batch.length === 0 : batch.length === 0 && !job;
   const reading = job != null && !job.finished;
+  const mobileSheet = phone && batch.length > 0 && !job ? batch[0]! : null;
 
   if (settingsReady && !omrAllowed) {
     const isTeacher = portal === "teacher";
@@ -402,7 +412,15 @@ export function ScanBoard({ portal }: { portal: ScanPortal }) {
                 <p className="text-xs text-neutral-500">Keep this page open until saving finishes.</p>
               </div>
             ) : null}
-            {batch.length > 0 || (job?.failures.length ?? 0) > 0 ? (
+            {mobileSheet ? (
+              <MobileSheetPreview
+                item={mobileSheet}
+                saving={saving.has(mobileSheet.previewId)}
+                onPreview={() => openReview(0)}
+                onSave={() => void saveOne(mobileSheet)}
+                onDiscard={clearReview}
+              />
+            ) : !phone && (batch.length > 0 || (job?.failures.length ?? 0) > 0) ? (
               <ScanSheetTable
                 portal={portal}
                 testId={job?.testId ?? batch[0]?.scan.testId ?? testId}
@@ -421,7 +439,7 @@ export function ScanBoard({ portal }: { portal: ScanPortal }) {
           <p
             className={cn(
               "rounded-2xl border border-dashed border-neutral-300 bg-white p-6 text-center text-sm text-neutral-500",
-              queued === 0 && "hidden sm:block",
+              (phone || queued === 0) && "hidden sm:block",
             )}
           >
             <span className="hidden sm:inline">
@@ -432,6 +450,57 @@ export function ScanBoard({ portal }: { portal: ScanPortal }) {
             {queued > 0 ? `${queued} photo${queued === 1 ? "" : "s"} waiting` : ""}
           </p>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** One-sheet card for phone — replaces the desktop batch table. */
+function MobileSheetPreview({
+  item,
+  saving,
+  onPreview,
+  onSave,
+  onDiscard,
+}: {
+  item: ScanPreview;
+  saving: boolean;
+  onPreview: () => void;
+  onSave: () => void;
+  onDiscard: () => void;
+}) {
+  const { scan } = item;
+  return (
+    <div className="flex flex-1 flex-col gap-4 p-4 sm:p-5">
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3">
+        <p className="text-[11px] font-semibold tracking-wider text-emerald-800 uppercase">
+          Ready to save
+        </p>
+        <p className="mt-1 text-lg font-bold text-neutral-950">{scan.student.name}</p>
+        <p className="mt-0.5 text-sm font-semibold text-neutral-800">
+          Reg {scan.student.rollNo}
+          {" · "}
+          Class {scan.student.classLevel}
+          {scan.student.sectionName?.trim() ? `-${scan.student.sectionName.trim()}` : ""}
+        </p>
+        <p className="mt-2 text-2xl font-bold tabular-nums text-brand-900">
+          {formatMarks(scan.total)}
+          <span className="text-base font-semibold text-neutral-500">/{formatMarks(scan.maxTotal)}</span>
+        </p>
+      </div>
+      <div className="flex flex-col gap-2">
+        <Button type="button" onClick={onSave} disabled={saving} className="h-11 w-full">
+          {saving ? <Loader2 className="animate-spin" /> : <Check />}
+          Save this sheet
+        </Button>
+        <Button type="button" variant="outline" onClick={onPreview} disabled={saving} className="h-11 w-full">
+          <Eye />
+          Open preview
+        </Button>
+        <Button type="button" variant="ghost" onClick={onDiscard} disabled={saving} className="h-11 w-full">
+          <Trash2 />
+          Discard and scan next
+        </Button>
       </div>
     </div>
   );

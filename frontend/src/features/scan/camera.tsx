@@ -517,16 +517,26 @@ export function ScanCamera({
   function failedRollPanel() {
     if (!rollError || !canRecoverRoll(rollError)) return null;
     return (
-      <OmrRollRecovery
-        portal={portal}
-        message={rollError}
-        busy={busy}
-        initialMatches={rollMatches}
-        initialRollNo={rollHint}
-        onSaveWithRoll={(roll, schoolId, studentName, sectionId, placement) =>
-          void saveFailedWithRoll(roll, schoolId, studentName, sectionId, placement)
-        }
-      />
+      <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-3">
+        <div className="space-y-0.5">
+          <p className="text-xs font-semibold text-amber-950">Registration could not be read</p>
+          <p className="text-[11px] leading-snug text-amber-900/85">
+            Search the student by 7-digit registration number, confirm, then the sheet is ready to
+            save. You do not need to rescan.
+          </p>
+          <p className="truncate text-[11px] text-amber-900/70">{rollError}</p>
+        </div>
+        <OmrRollRecovery
+          portal={portal}
+          message={rollError}
+          busy={busy}
+          initialMatches={rollMatches}
+          initialRollNo={rollHint}
+          onSaveWithRoll={(roll, schoolId, studentName, sectionId, placement) =>
+            void saveFailedWithRoll(roll, schoolId, studentName, sectionId, placement)
+          }
+        />
+      </div>
     );
   }
 

@@ -204,15 +204,14 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
       return dedupeCrumbs([...section, ...trail]);
     }
 
-    // Students drive: from Students page vs from school profile (?from=school).
+    // Students drive — always rooted at Students (never jumps into Schools).
     if (pathname === "/admin/schools/students" || pathname.startsWith("/admin/schools/students/")) {
       const dashboard = routeCrumbs[0] ? [routeCrumbs[0]] : [];
       const school = searchParams.get("school");
-      const fromSchool = searchParams.get("from") === "school";
       if (!school && pathname === "/admin/schools/students") {
         return dedupeCrumbs([
           ...dashboard,
-          { label: "Schools", href: "/admin/schools/students" },
+          { label: "Students", href: "/admin/schools/students" },
         ]);
       }
       const rest = routeCrumbs
@@ -220,10 +219,7 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
         .filter((crumb) => crumb.label !== "Students" && crumb.label !== "Details");
       return dedupeCrumbs([
         ...dashboard,
-        {
-          label: "Schools",
-          href: fromSchool ? "/admin/schools" : "/admin/schools/students",
-        },
+        { label: "Students", href: "/admin/schools/students" },
         ...folders,
         ...rest,
       ]);
