@@ -20,6 +20,12 @@ export type DataEntryStudentGap = {
   filledClasses: number[];
 };
 
+export type DataEntryResultGap = {
+  code: string;
+  name: string;
+  classes: number[];
+};
+
 export type DataEntryProgress = {
   timezone: "Asia/Kolkata";
   today: string;
@@ -29,6 +35,8 @@ export type DataEntryProgress = {
   daily: DataEntryDay[];
   studentGaps: DataEntryStudentGap[];
   studentGapsTotal: number;
+  resultGaps: DataEntryResultGap[];
+  resultGapsTotal: number;
   schoolsAdded: DataEntryCount;
   studentsAdded: DataEntryCount;
   topTest: number;

@@ -4,6 +4,7 @@ import { useState, useTransition, type ReactNode } from "react";
 import {
   Award,
   ClipboardCheck,
+  Download,
   GraduationCap,
   Loader2,
   RefreshCw,
@@ -21,9 +22,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { cn } from "@/lib/utils";
+import { downloadReportPdf } from "@/features/students/report-download";
 import type { DataEntryCount, DataEntryProgress, DataEntryRange } from "@/types/data-entry";
 import { getDataEntryProgressAction } from "./actions";
 
@@ -121,6 +124,7 @@ function KpiCard({
   totalSchools,
   color,
   showRange,
+  pending,
 }: {
   icon: ReactNode;
   label: string;
@@ -129,6 +133,8 @@ function KpiCard({
   totalSchools: number;
   color: string;
   showRange: boolean;
+  /** Schools still waiting on this step. */
+  pending?: number;
 }) {
   const pct = percent(counts.total, totalSchools);
   return (
@@ -171,6 +177,14 @@ function KpiCard({
         {showRange ? <Mini label="Selected" value={counts.range ?? 0} highlight /> : null}
       </div>
       <Delta today={counts.today} yesterday={counts.yesterday} />
+      {pending !== undefined ? (
+        <p className="flex items-center justify-between rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-100">
+          <span>Pending</span>
+          <span className="tabular-nums">
+            {pending} {pending === 1 ? "school" : "schools"}
+          </span>
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -192,6 +206,108 @@ const PRESETS: Preset[] = [
   },
   { key: "all", label: "All time", range: () => ({}) },
 ];
+
+function PendingDownloadButton({
+  count,
+  label,
+  onDownload,
+}: {
+  count: number;
+  label: string;
+  onDownload: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={busy || count === 0}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          await onDownload();
+        } catch {
+          toast.error("Could not create the download. Try again.");
+        } finally {
+          setBusy(false);
+        }
+      }}
+      className="gap-1.5"
+    >
+      {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+      {label}
+    </Button>
+  );
+}
+
+type PendingRow = { code: string; name: string; tags: string[] };
+
+function PendingSection({
+  title,
+  total,
+  rows,
+  tagLabel,
+  tagTone,
+  kind,
+}: {
+  title: string;
+  total: number;
+  rows: PendingRow[];
+  /** Small label before the class chips, e.g. "Missing". */
+  tagLabel?: string;
+  tagTone: "red" | "neutral";
+  kind: "students" | "results";
+}) {
+  return (
+    <section className="overflow-hidden rounded-xl border border-brand-200 bg-white shadow-[0_4px_16px_-8px_rgb(25_28_95/0.12)]">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-100 px-5 py-3.5">
+        <h3 className="text-sm font-bold text-brand-950">
+          {title} · {total} {total === 1 ? "school" : "schools"}
+        </h3>
+        <PendingDownloadButton
+          count={rows.length}
+          label="Download PDF"
+          onDownload={async () => {
+            await downloadReportPdf(
+              `/admin/settings/pending-pdf?kind=${kind}&download=1`,
+              `${kind}-pending-schools.pdf`,
+            );
+          }}
+        />
+      </header>
+      <ul className="max-h-80 divide-y divide-brand-100 overflow-y-auto">
+        {rows.map((row) => (
+          <li
+            key={row.code}
+            className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5"
+          >
+            <p className="min-w-0 text-sm">
+              <span className="font-semibold text-neutral-900">{row.code}</span>
+              <span className="ml-2 text-neutral-500">{row.name}</span>
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+              {tagLabel ? <span className="text-neutral-500">{tagLabel}</span> : null}
+              {row.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className={cn(
+                    "rounded-md px-2 py-0.5 ring-1",
+                    tagTone === "red"
+                      ? "bg-red-50 text-red-700 ring-red-100"
+                      : "bg-brand-50 text-brand-800 ring-brand-100",
+                  )}
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 export function DataEntryPanel({ initial }: { initial: DataEntryProgress }) {
   const [progress, setProgress] = useState<DataEntryProgress>(initial);
@@ -304,6 +420,7 @@ export function DataEntryPanel({ initial }: { initial: DataEntryProgress }) {
           totalSchools={totalSchools}
           color={COLORS.students}
           showRange={showRange}
+          pending={progress.studentGapsTotal}
         />
         <KpiCard
           icon={<ClipboardCheck className="size-4.5" />}
@@ -313,6 +430,7 @@ export function DataEntryPanel({ initial }: { initial: DataEntryProgress }) {
           totalSchools={totalSchools}
           color={COLORS.results}
           showRange={showRange}
+          pending={progress.resultGapsTotal}
         />
         <KpiCard
           icon={<Award className="size-4.5" />}
@@ -468,50 +586,33 @@ export function DataEntryPanel({ initial }: { initial: DataEntryProgress }) {
       </section>
 
       {progress.studentGapsTotal > 0 ? (
-        <section className="overflow-hidden rounded-xl border border-brand-200 bg-white shadow-[0_4px_16px_-8px_rgb(25_28_95/0.12)]">
-          <header className="border-b border-brand-100 px-5 py-3.5">
-            <h3 className="text-sm font-bold text-brand-950">
-              Students pending · {progress.studentGapsTotal}{" "}
-              {progress.studentGapsTotal === 1 ? "school" : "schools"}
-            </h3>
-            <p className="text-xs text-neutral-500">
-              Schools with enrolled classes that still have no students. Their results are not
-              counted until every class has students.
-            </p>
-          </header>
-          <ul className="max-h-80 divide-y divide-brand-100 overflow-y-auto">
-            {progress.studentGaps.map((gap) => (
-              <li
-                key={gap.code}
-                className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5"
-              >
-                <p className="min-w-0 text-sm">
-                  <span className="font-semibold text-neutral-900">{gap.code}</span>
-                  <span className="ml-2 text-neutral-500">{gap.name}</span>
-                </p>
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-                  <span className="text-neutral-500">Missing</span>
-                  {gap.missingClasses.map((level) => (
-                    <span
-                      key={level}
-                      className="rounded-md bg-red-50 px-2 py-0.5 text-red-700 ring-1 ring-red-100"
-                    >
-                      Class {level}
-                    </span>
-                  ))}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <PendingSection
+          title="Students pending"
+          total={progress.studentGapsTotal}
+          rows={progress.studentGaps.map((gap) => ({
+            code: gap.code,
+            name: gap.name,
+            tags: gap.missingClasses.map((level) => `Class ${level}`),
+          }))}
+          tagLabel="Missing"
+          tagTone="red"
+          kind="students"
+        />
       ) : null}
 
-      <p className="px-1 text-xs text-neutral-500">
-        “Students added” counts a school once every class it is enrolled in has at least one
-        student, on the day its last class got its first student. Results only count for those
-        schools. “Up to N tests” counts a school on the day it uploaded its N-th distinct test, or
-        the day its students were completed if that was later.
-      </p>
+      {progress.resultGapsTotal > 0 ? (
+        <PendingSection
+          title="Results pending"
+          total={progress.resultGapsTotal}
+          rows={progress.resultGaps.map((gap) => ({
+            code: gap.code,
+            name: gap.name,
+            tags: gap.classes.map((level) => `Class ${level}`),
+          }))}
+          tagTone="neutral"
+          kind="results"
+        />
+      ) : null}
     </div>
   );
 }

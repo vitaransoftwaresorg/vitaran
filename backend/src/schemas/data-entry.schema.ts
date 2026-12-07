@@ -17,3 +17,9 @@ export const dataEntryProgressQuerySchema = z
   });
 
 export type DataEntryProgressQueryInput = z.infer<typeof dataEntryProgressQuerySchema>;
+
+export const dataEntryPendingPdfQuerySchema = z.object({
+  kind: z.enum(["students", "results"]),
+});
+
+export type DataEntryPendingPdfQueryInput = z.infer<typeof dataEntryPendingPdfQuerySchema>;

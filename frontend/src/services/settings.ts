@@ -1,5 +1,5 @@
 import "server-only";
-import { adminApi } from "@/services/admin-api";
+import { adminApi, adminFetch } from "@/services/admin-api";
 import { apiClient } from "@/services/api-client";
 import type { DataEntryProgress, DataEntryRange } from "@/types/data-entry";
 import type {
@@ -30,6 +30,11 @@ export function getDataEntryProgress(range: DataEntryRange = {}) {
   if (range.to) params.set("to", range.to);
   const qs = params.toString();
   return adminApi<DataEntryProgress>(`/admin/settings/data-entry${qs ? `?${qs}` : ""}`);
+}
+
+/** PDF of schools still waiting on students or results. */
+export function fetchPendingSchoolsPdf(kind: "students" | "results") {
+  return adminFetch(`/admin/settings/data-entry/pending-pdf?kind=${kind}`);
 }
 
 export function diagnoseLogin(type: LoginDiagnoseAccountType, query: string) {
