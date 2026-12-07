@@ -1990,7 +1990,7 @@ export async function bindPendingIdentity(
   }
 
   type Enrolled = Awaited<ReturnType<typeof resolveStudent>>;
-  let enrolled: Enrolled | null = null;
+  let enrolled: Enrolled;
 
   if (blankWalkIn) {
     const majority = majorityPlacementFromPending(context);

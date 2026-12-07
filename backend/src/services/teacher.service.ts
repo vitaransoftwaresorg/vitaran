@@ -372,7 +372,7 @@ export async function updateTeacher(id: string, input: UpdateTeacherInput, schoo
   if (!existing) throw new AppError(404, "Teacher not found");
   if (schoolId && existing.schoolId !== schoolId) throw new AppError(404, "Teacher not found");
 
-  let classTeacherFor = input.classTeacherFor;
+  const classTeacherFor = input.classTeacherFor;
   let assignmentBasis: { programId: string; classLevel: number }[] = existing.assignments;
   if (input.assignments) {
     const school = await schoolRepository.findSchoolById(existing.schoolId);

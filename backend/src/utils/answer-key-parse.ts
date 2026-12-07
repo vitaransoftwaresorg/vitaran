@@ -192,7 +192,7 @@ async function cropBand(png: Buffer, top: number, height: number) {
 
 function collectAnswers(text: string) {
   const answers: Record<string, AnswerOption> = {};
-  for (const match of text.matchAll(/(\d{1,3})\s*[).:\-]\s*([A-D])(?:[A-D])?\b/g)) {
+  for (const match of text.matchAll(/(\d{1,3})\s*[).:-]\s*([A-D])(?:[A-D])?\b/g)) {
     const question = Number(match[1]);
     const option = match[2];
     if (question >= 1 && question <= 200 && option && isOption(option)) {

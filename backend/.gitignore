@@ -9,3 +9,4 @@ logs/
 .omr-samples/
 data/
 .DS_Store
+*.tmp.ts

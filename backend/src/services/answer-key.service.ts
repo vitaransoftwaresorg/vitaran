@@ -750,7 +750,7 @@ export async function ensureSchoolSectionKey(input: {
   const school = await schoolRepository.findSchoolById(input.schoolId);
   if (!school) throw new AppError(404, "School not found");
 
-  let sectionId: string | null = input.sectionId ?? null;
+  const sectionId: string | null = input.sectionId ?? null;
   if (sectionId) {
     const section = await sectionRepository.findSectionById(sectionId);
     if (!section || section.schoolId !== school.id) {
