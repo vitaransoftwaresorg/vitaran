@@ -1,8 +1,5 @@
 import { prisma } from "../config/database.js";
-import type {
-  DataEntryPendingPdfQueryInput,
-  DataEntryProgressQueryInput,
-} from "../schemas/data-entry.schema.js";
+import type { DataEntryProgressQueryInput } from "../schemas/data-entry.schema.js";
 import { loadVitaranLogo } from "./brand-page.js";
 import { renderPendingSchoolsPdf } from "./pending-schools.pdf.js";
 
@@ -37,13 +34,6 @@ export type DataEntryStudentGap = {
   filledClasses: number[];
 };
 
-export type DataEntryResultGap = {
-  code: string;
-  name: string;
-  /** Classes the school is enrolled in (all have students). */
-  classes: number[];
-};
-
 export type DataEntryProgress = {
   timezone: "Asia/Kolkata";
   today: string;
@@ -55,9 +45,6 @@ export type DataEntryProgress = {
   /** Schools still missing students in one or more enrolled classes. */
   studentGaps: DataEntryStudentGap[];
   studentGapsTotal: number;
-  /** Schools with students in every class that have not uploaded any test results yet. */
-  resultGaps: DataEntryResultGap[];
-  resultGapsTotal: number;
   /** Schools created. */
   schoolsAdded: DataEntryCount;
   /** Schools where every class has at least one student. */
@@ -178,7 +165,6 @@ export async function getDataEntryProgress(
   const studentDays: string[] = [];
   const studentsCompletedAt = new Map<string, number>();
   const gaps: DataEntryStudentGap[] = [];
-  const completedSchools: { id: string; code: string; name: string; classes: number[] }[] = [];
   for (const school of schools) {
     const levels = [...(levelsBySchool.get(school.id) ?? [])].sort((a, b) => a - b);
     if (levels.length === 0) continue;
@@ -197,7 +183,6 @@ export async function getDataEntryProgress(
     if (missing.length === 0) {
       studentsCompletedAt.set(school.id, completedAt);
       studentDays.push(istDayKey(new Date(completedAt)));
-      completedSchools.push({ id: school.id, code: school.code, name: school.name, classes: levels });
     } else {
       gaps.push({
         code: school.code,
@@ -219,10 +204,6 @@ export async function getDataEntryProgress(
     dates.push(new Date(row.first_at).getTime());
     testDatesBySchool.set(row.school_id, dates);
   }
-  const resultGaps: DataEntryResultGap[] = completedSchools
-    .filter((school) => !testDatesBySchool.has(school.id))
-    .map(({ code, name, classes }) => ({ code, name, classes }))
-    .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
   let topTest = 0;
   for (const dates of testDatesBySchool.values()) topTest = Math.max(topTest, dates.length);
   const rowCount = Math.max(topTest, MIN_RESULT_ROWS);
@@ -256,8 +237,6 @@ export async function getDataEntryProgress(
     daily,
     studentGaps: gaps,
     studentGapsTotal: gaps.length,
-    resultGaps,
-    resultGapsTotal: resultGaps.length,
     schoolsAdded: counter(schoolDays),
     studentsAdded: counter(studentDays),
     topTest,
@@ -265,32 +244,22 @@ export async function getDataEntryProgress(
   };
 }
 
-const classesLabel = (levels: number[]) => `Class ${levels.join(", ")}`;
-
-/** PDF of the schools still waiting on students or results, for the data entry team. */
-export async function getPendingSchoolsPdf({ kind }: DataEntryPendingPdfQueryInput) {
+/** PDF of the schools still waiting on students, for the data entry team. */
+export async function getPendingSchoolsPdf() {
   const progress = await getDataEntryProgress({});
-  const students = kind === "students";
-  const rows = students
-    ? progress.studentGaps.map((gap) => ({
-        code: gap.code,
-        name: gap.name,
-        detail: classesLabel(gap.missingClasses),
-      }))
-    : progress.resultGaps.map((gap) => ({
-        code: gap.code,
-        name: gap.name,
-        detail: classesLabel(gap.classes),
-      }));
-  const title = students ? "Students pending" : "Results pending";
+  const rows = progress.studentGaps.map((gap) => ({
+    code: gap.code,
+    name: gap.name,
+    detail: `Class ${gap.missingClasses.join(", ")}`,
+  }));
   const data = await renderPendingSchoolsPdf(
     {
-      title,
+      title: "Students pending",
       subtitle: `${rows.length} ${rows.length === 1 ? "school" : "schools"}  |  ${progress.today}`,
-      detailHeader: students ? "Classes missing students" : "Classes",
+      detailHeader: "Classes missing students",
       rows,
     },
     await loadVitaranLogo(),
   );
-  return { fileName: `${kind}-pending-schools-${progress.today}.pdf`, data };
+  return { fileName: `students-pending-schools-${progress.today}.pdf`, data };
 }

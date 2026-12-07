@@ -7,10 +7,7 @@ import { getDataEntryProgress, getPendingSchoolsPdf } from "../controllers/data-
 import { getAdminSettings, getPublicSettings, updateAdminSettings } from "../controllers/settings.controller.js";
 import { requireRootAdmin } from "../middleware/authenticate.js";
 import { validate } from "../middleware/validate.js";
-import {
-  dataEntryPendingPdfQuerySchema,
-  dataEntryProgressQuerySchema,
-} from "../schemas/data-entry.schema.js";
+import { dataEntryProgressQuerySchema } from "../schemas/data-entry.schema.js";
 import {
   loginDiagnoseQuerySchema,
   loginDiagnoseResetSchema,
@@ -36,11 +33,7 @@ adminSettingsRouter.get(
   validate(dataEntryProgressQuerySchema, "query"),
   getDataEntryProgress,
 );
-adminSettingsRouter.get(
-  "/data-entry/pending-pdf",
-  validate(dataEntryPendingPdfQuerySchema, "query"),
-  getPendingSchoolsPdf,
-);
+adminSettingsRouter.get("/data-entry/pending-pdf", getPendingSchoolsPdf);
 adminSettingsRouter.post(
   "/login-diagnose/reset",
   validate(loginDiagnoseResetSchema),

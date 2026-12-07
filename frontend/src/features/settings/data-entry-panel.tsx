@@ -249,7 +249,6 @@ function PendingSection({
   rows,
   tagLabel,
   tagTone,
-  kind,
 }: {
   title: string;
   total: number;
@@ -257,7 +256,6 @@ function PendingSection({
   /** Small label before the class chips, e.g. "Missing". */
   tagLabel?: string;
   tagTone: "red" | "neutral";
-  kind: "students" | "results";
 }) {
   return (
     <section className="overflow-hidden rounded-xl border border-brand-200 bg-white shadow-[0_4px_16px_-8px_rgb(25_28_95/0.12)]">
@@ -270,8 +268,8 @@ function PendingSection({
           label="Download PDF"
           onDownload={async () => {
             await downloadReportPdf(
-              `/admin/settings/pending-pdf?kind=${kind}&download=1`,
-              `${kind}-pending-schools.pdf`,
+              "/admin/settings/pending-pdf?download=1",
+              "students-pending-schools.pdf",
             );
           }}
         />
@@ -430,7 +428,6 @@ export function DataEntryPanel({ initial }: { initial: DataEntryProgress }) {
           totalSchools={totalSchools}
           color={COLORS.results}
           showRange={showRange}
-          pending={progress.resultGapsTotal}
         />
         <KpiCard
           icon={<Award className="size-4.5" />}
@@ -596,21 +593,6 @@ export function DataEntryPanel({ initial }: { initial: DataEntryProgress }) {
           }))}
           tagLabel="Missing"
           tagTone="red"
-          kind="students"
-        />
-      ) : null}
-
-      {progress.resultGapsTotal > 0 ? (
-        <PendingSection
-          title="Results pending"
-          total={progress.resultGapsTotal}
-          rows={progress.resultGaps.map((gap) => ({
-            code: gap.code,
-            name: gap.name,
-            tags: gap.classes.map((level) => `Class ${level}`),
-          }))}
-          tagTone="neutral"
-          kind="results"
         />
       ) : null}
     </div>

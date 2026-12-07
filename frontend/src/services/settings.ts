@@ -32,9 +32,9 @@ export function getDataEntryProgress(range: DataEntryRange = {}) {
   return adminApi<DataEntryProgress>(`/admin/settings/data-entry${qs ? `?${qs}` : ""}`);
 }
 
-/** PDF of schools still waiting on students or results. */
-export function fetchPendingSchoolsPdf(kind: "students" | "results") {
-  return adminFetch(`/admin/settings/data-entry/pending-pdf?kind=${kind}`);
+/** PDF of schools still waiting on students. */
+export function fetchPendingSchoolsPdf() {
+  return adminFetch("/admin/settings/data-entry/pending-pdf");
 }
 
 export function diagnoseLogin(type: LoginDiagnoseAccountType, query: string) {
