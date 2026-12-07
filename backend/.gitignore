@@ -10,3 +10,4 @@ logs/
 data/
 .DS_Store
 *.tmp.ts
+.bench/
