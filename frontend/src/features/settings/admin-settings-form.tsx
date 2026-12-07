@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { KeyRound, Loader2, Mail, Plus, Settings2, Trash2, Users } from "lucide-react";
+import { ClipboardList, KeyRound, Loader2, Mail, Plus, Settings2, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -18,10 +18,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { silenceLive } from "@/features/live/silence";
 import { subjectLabel } from "@/features/schools/constants";
 import { cn } from "@/lib/utils";
+import type { DataEntryProgress } from "@/types/data-entry";
 import type { AdminOperator } from "@/types/admin-operator";
 import type { AppSettings, SmeContact } from "@/types/settings";
 import { saveAdminSettingsAction } from "./actions";
 import { AdminEmployeesPanel } from "./admin-employees-panel";
+import { DataEntryPanel } from "./data-entry-panel";
 import { LoginDiagnosePanel } from "./login-diagnose-panel";
 
 type ToggleKey =
@@ -50,6 +52,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 type AdminSettingsFormProps = {
   initial: AppSettings;
   operators: AdminOperator[];
+  dataEntry: DataEntryProgress;
 };
 
 function emptySme(): SmeContact {
@@ -62,7 +65,7 @@ function subjectItems(subject: string) {
   return options.map((value) => ({ value, label: subjectLabel(value) }));
 }
 
-export function AdminSettingsForm({ initial, operators }: AdminSettingsFormProps) {
+export function AdminSettingsForm({ initial, operators, dataEntry }: AdminSettingsFormProps) {
   const [maintenanceMode, setMaintenanceMode] = useState(initial.maintenanceMode);
   const [teacherResourcesPublic, setTeacherResourcesPublic] = useState(
     initial.teacherResourcesPublic,
@@ -452,6 +455,10 @@ export function AdminSettingsForm({ initial, operators }: AdminSettingsFormProps
             <Users />
             Employees
           </TabsTrigger>
+          <TabsTrigger value="data-entry" className="px-1">
+            <ClipboardList />
+            Data entry
+          </TabsTrigger>
           <TabsTrigger value="emails" className="px-1">
             <Mail />
             Objection emails
@@ -465,6 +472,10 @@ export function AdminSettingsForm({ initial, operators }: AdminSettingsFormProps
 
       <TabsContent value="employees" className="space-y-6">
         <AdminEmployeesPanel initial={operators} />
+      </TabsContent>
+
+      <TabsContent value="data-entry" className="space-y-6">
+        <DataEntryPanel initial={dataEntry} />
       </TabsContent>
 
       <TabsContent value="login-diagnose" className="space-y-6">

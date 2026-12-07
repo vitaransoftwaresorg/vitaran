@@ -1,6 +1,7 @@
 import "server-only";
 import { adminApi } from "@/services/admin-api";
 import { apiClient } from "@/services/api-client";
+import type { DataEntryProgress, DataEntryRange } from "@/types/data-entry";
 import type {
   LoginDiagnoseAccount,
   LoginDiagnoseAccountType,
@@ -21,6 +22,14 @@ export function updateAdminSettings(input: UpdateAppSettingsInput) {
     method: "PATCH",
     body: input,
   });
+}
+
+export function getDataEntryProgress(range: DataEntryRange = {}) {
+  const params = new URLSearchParams();
+  if (range.from) params.set("from", range.from);
+  if (range.to) params.set("to", range.to);
+  const qs = params.toString();
+  return adminApi<DataEntryProgress>(`/admin/settings/data-entry${qs ? `?${qs}` : ""}`);
 }
 
 export function diagnoseLogin(type: LoginDiagnoseAccountType, query: string) {

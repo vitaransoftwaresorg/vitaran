@@ -2,7 +2,13 @@
 
 import { unstable_rethrow } from "next/navigation";
 import { ApiError } from "@/services/api-client";
-import { diagnoseLogin, resetLoginSessions, updateAdminSettings } from "@/services/settings";
+import {
+  diagnoseLogin,
+  getDataEntryProgress,
+  resetLoginSessions,
+  updateAdminSettings,
+} from "@/services/settings";
+import type { DataEntryRange } from "@/types/data-entry";
 import type { LoginDiagnoseAccountType } from "@/types/login-diagnose";
 import type { UpdateAppSettingsInput } from "@/types/settings";
 
@@ -16,6 +22,17 @@ export async function saveAdminSettingsAction(input: UpdateAppSettingsInput) {
     unstable_rethrow(error);
     if (error instanceof ApiError) return { ok: false as const, message: error.message };
     return { ok: false as const, message: "Could not save settings." };
+  }
+}
+
+export async function getDataEntryProgressAction(range: DataEntryRange) {
+  try {
+    const progress = await getDataEntryProgress(range);
+    return { ok: true as const, progress };
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof ApiError) return { ok: false as const, message: error.message };
+    return { ok: false as const, message: "Could not load data entry progress." };
   }
 }
 
