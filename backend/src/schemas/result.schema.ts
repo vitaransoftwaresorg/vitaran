@@ -80,6 +80,17 @@ export const assignWalkInResultSchema = z.object({
     .regex(/^\d{7}$/, "Enter a 7-digit registration number"),
 });
 
+/** Delete one student's result (marks, report card and saved OMR) from a class sheet. */
+export const deleteStudentResultSchema = z.object({
+  /** Registration number on the row (empty string for blank / name-only walk-ins). */
+  roll: z.string().trim().max(32).default(""),
+  /** Name on the row — used to disambiguate blank rolls. */
+  name: z.string().trim().max(200).default(""),
+  /** 0-based index among matching name-saved rows when several share the same name. */
+  matchIndex: z.coerce.number().int().min(0).max(200).default(0),
+});
+
+export type DeleteStudentResultInput = z.infer<typeof deleteStudentResultSchema>;
 export type ResultSetFields = z.infer<typeof resultSetFieldsSchema>;
 export type ListResultSetsQuery = z.infer<typeof listResultSetsQuerySchema>;
 export type ResultSheetParams = z.infer<typeof resultSheetParamsSchema>;

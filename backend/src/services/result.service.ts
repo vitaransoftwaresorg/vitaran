@@ -10,6 +10,7 @@ import * as schoolRepository from "../repositories/school.repository.js";
 import {
   type AssignWalkInResultInput,
   type ClassResultTemplateQuery,
+  type DeleteStudentResultInput,
   type ListResultSetsQuery,
   type ManualResultSheetInput,
   type ResultSetFields,
@@ -431,6 +432,8 @@ async function writeClassSheet(
   columns: string[],
   rows: CellValue[][],
   fileName?: string,
+  /** Keep this published state instead of the auto-publish setting (e.g. when removing a row). */
+  keepPublished?: boolean,
 ) {
   const school = await schoolRepository.findSchoolById(meta.schoolId);
   const resolvedName = fileName ?? resultSheetDownloadName({ ...meta, schoolName: school?.name }, classLevel);
@@ -441,7 +444,7 @@ async function writeClassSheet(
   });
   // New/updated class results publish by default (settings can turn this off).
   const { resultsAutoPublish } = await settingsService.getAppSettings();
-  const publish = resultsAutoPublish;
+  const publish = keepPublished ?? resultsAutoPublish;
   const sheet: NewResultSheet = {
     classLevel,
     fileName: resolvedName,
@@ -675,6 +678,14 @@ export async function recordOmrResult(entry: OmrResultEntry) {
 }
 
 export async function deleteResultSet(id: string) {
+  const existing = await resultRepository.findResultSet({ id });
+  if (existing) {
+    await scanRepository.deleteTestScans({
+      schoolId: existing.school.id,
+      testNumber: existing.testNumber,
+      program: existing.programCode || undefined,
+    });
+  }
   const { schoolId, published } = await resultRepository.deleteResultSet(id);
   notifyContentChanged({ kind: KIND, schoolId, adminOnly: !published });
 }
@@ -685,6 +696,12 @@ export async function deleteResultSheet(id: string, classLevel: number) {
   if (!set) throw new AppError(404, "Result not found");
   const sheet = await resultRepository.findResultSheet({ resultSetId: id, classLevel });
   if (!sheet) throw new AppError(404, "Class result not found");
+  await scanRepository.deleteClassScans({
+    schoolId: set.school.id,
+    testNumber: set.testNumber,
+    classLevel,
+    program: set.programCode || undefined,
+  });
   const removed = await resultRepository.deleteClassSheetOrSet(id, classLevel);
   notifyContentChanged({
     kind: KIND,
@@ -849,6 +866,110 @@ export async function assignWalkInResult(
     targetRoll: target.rollNo,
     targetName: target.name,
   };
+}
+
+/**
+ * Delete one student's result for a class test: their marks leave the class sheet (ranks are
+ * recalculated), and their saved OMR goes with it. Report cards are rendered from the sheet,
+ * so they follow automatically. Registered students stay on the roster with a blank row;
+ * walk-in rows disappear. A sheet left with no marks at all is removed.
+ */
+export async function deleteStudentResult(
+  params: ResultSheetParams,
+  input: DeleteStudentResultInput,
+) {
+  const resultSet = await resultRepository.findResultSet({ id: params.id });
+  if (!resultSet) throw new AppError(404, "Result not found");
+  const sheet = await resultRepository.findResultSheet({
+    resultSetId: params.id,
+    classLevel: params.classLevel,
+  });
+  if (!sheet) throw new AppError(404, "Class result not found");
+
+  const columns = (sheet.columns as string[]) ?? [];
+  const roles = columns.map(columnRole);
+  const rollCol = roles.indexOf("roll");
+  const nameCol = roles.indexOf("name");
+  if (rollCol < 0) throw new AppError(400, "This sheet has no registration number column");
+
+  const rows = sheet.rows.map(({ values }) => values as CellValue[]);
+  const roll = foldRoll(input.roll);
+  const name = input.name.trim().toLowerCase();
+  if (!roll && !name) throw new AppError(400, "Pick a student to delete");
+
+  const matches = rows
+    .map((row, index) => ({ row, index }))
+    .filter(({ row }) => {
+      const rowRoll = foldRoll(row[rollCol]);
+      if (roll) return rowRoll === roll;
+      const rowName = nameCol >= 0 ? String(row[nameCol] ?? "").trim().toLowerCase() : "";
+      return !rowRoll && rowName === name;
+    });
+  const match = matches[input.matchIndex] ?? matches[0];
+  if (!match || !rowHasMarks(match.row, roles)) {
+    throw new AppError(404, "No saved result for this student");
+  }
+
+  const schoolId = resultSet.school.id;
+  await scanRepository.deleteClassScansForStudent(
+    {
+      schoolId,
+      testNumber: resultSet.testNumber,
+      classLevel: params.classLevel,
+      program: resultSet.programCode || undefined,
+    },
+    { rollNo: roll, studentName: input.name, matchIndex: input.matchIndex },
+  );
+
+  const remaining = rows.filter((_, index) => index !== match.index);
+  const published = sheet.published || resultSet.published;
+  if (!remaining.some((row) => rowHasMarks(row, roles))) {
+    const removed = await resultRepository.deleteClassSheetOrSet(params.id, params.classLevel);
+    notifyContentChanged({
+      kind: KIND,
+      schoolId,
+      adminOnly: !(published || removed.published),
+    });
+    return { ok: true as const, sheetRemoved: true as const };
+  }
+
+  const roster = (await studentRepository.listSchoolRoster(schoolId)).filter(
+    (student) => !resultSet.programCode || student.program.code === resultSet.programCode,
+  );
+  const projected = projectSheetOntoRoster(
+    columns,
+    remaining,
+    roster.map((student) => ({
+      rollNo: student.rollNo,
+      name: student.name,
+      classLevel: student.classLevel,
+      sectionName: student.section?.name ?? null,
+    })),
+    params.classLevel,
+  );
+  const caption = sheet.caption.length
+    ? sheet.caption
+    : defaultCaption(params.classLevel, resultSet.testNumber, resultSet.testId);
+  await writeClassSheet(
+    {
+      schoolId,
+      programCode: resultSet.programCode,
+      programName: resultSet.programName,
+      programKey:
+        resultSet.programCode ??
+        `custom:${(resultSet.programName ?? "").toLowerCase().replace(/\s+/g, " ")}`,
+      testId: resultSet.testId,
+      testNumber: resultSet.testNumber,
+    },
+    resultSet.id,
+    params.classLevel,
+    caption,
+    columns,
+    projected,
+    sheet.fileName,
+    sheet.published,
+  );
+  return { ok: true as const, sheetRemoved: false as const };
 }
 
 /**

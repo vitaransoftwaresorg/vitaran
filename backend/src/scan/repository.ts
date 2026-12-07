@@ -242,6 +242,51 @@ export function deleteOmScansByRolls(schoolId: string, rollNos: string[]) {
   });
 }
 
+/**
+ * Drop one student's saved OMR(s) for a class test. Registered students match by roll;
+ * blank-roll (name-only) scans match by name, picking the `matchIndex`-th like the result row.
+ */
+export async function deleteClassScansForStudent(
+  filter: ClassScanFilter,
+  who: { rollNo: string; studentName?: string; matchIndex?: number },
+) {
+  const where = classScanWhere(filter);
+  const roll = who.rollNo.trim();
+  if (roll && !isSharedBlankRoll(roll)) {
+    return prisma.omScan.deleteMany({
+      where: { ...where, rollNo: { equals: roll, mode: "insensitive" } },
+    });
+  }
+  const name = who.studentName?.trim();
+  if (!name) return { count: 0 };
+  const scans = await prisma.omScan.findMany({
+    where: { ...where, rollNo: "", studentName: { equals: name, mode: "insensitive" } },
+    select: { id: true },
+    orderBy: { updatedAt: "desc" },
+  });
+  const scan = scans[who.matchIndex ?? 0] ?? scans[0];
+  if (!scan) return { count: 0 };
+  return prisma.omScan.deleteMany({ where: { id: scan.id } });
+}
+
+/** Drop every saved OMR of a class test (when that class result is deleted). */
+export function deleteClassScans(filter: ClassScanFilter) {
+  return prisma.omScan.deleteMany({ where: classScanWhere(filter) });
+}
+
+/** Drop every saved OMR of a test across all classes (when the whole result set is deleted). */
+export function deleteTestScans(filter: { schoolId: string; testNumber: number; program?: string }) {
+  return prisma.omScan.deleteMany({
+    where: {
+      schoolId: filter.schoolId,
+      answerKey: {
+        testNumber: filter.testNumber,
+        ...(filter.program ? { programCode: filter.program } : {}),
+      },
+    },
+  });
+}
+
 export function deleteOmScansByClass(schoolId: string, classLevel: number) {
   return prisma.omScan.deleteMany({ where: { schoolId, classLevel } });
 }

@@ -39,6 +39,7 @@ import { StudentDetailView } from "@/features/students/student-detail-view";
 import { saveManualResultAction } from "./actions";
 import { AssignWalkInRollButton } from "./assign-walk-in-roll";
 import { ClassSheetExports } from "./class-sheet-exports";
+import { DeleteStudentResultButton } from "./delete-student-result";
 import { OmrCell } from "./omr-files";
 import { RankCardCell } from "./rank-card-files";
 import type { DrivePath, DriveSchool } from "./drive-path";
@@ -577,6 +578,11 @@ export function ClassResultsBoard({
                       Assign
                     </TableHead>
                   ) : null}
+                  {resultSet && sheet ? (
+                    <TableHead className="w-14 text-center text-xs font-bold uppercase">
+                      Delete
+                    </TableHead>
+                  ) : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -690,6 +696,22 @@ export function ClassResultsBoard({
                             sourceName={sourceName}
                             sourceMatchIndex={sourceMatchIndex}
                             emptyTargets={emptyTargets}
+                          />
+                        ) : (
+                          <span className="text-neutral-300">—</span>
+                        )}
+                      </TableCell>
+                    ) : null}
+                    {resultSet && sheet ? (
+                      <TableCell className="px-1.5 py-1 text-center">
+                        {(sourceRoll ? savedRolls.has(foldRoll(sourceRoll)) : isWalkIn) ? (
+                          <DeleteStudentResultButton
+                            resultSetId={resultSet.id}
+                            classLevel={path.classLevel}
+                            roll={sourceRoll}
+                            name={sourceName}
+                            matchIndex={sourceMatchIndex}
+                            backHref={backHref}
                           />
                         ) : (
                           <span className="text-neutral-300">—</span>

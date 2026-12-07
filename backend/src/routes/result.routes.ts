@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   deleteResultSet,
   deleteResultSheet,
+  deleteStudentResult,
   getResultSet,
   getResultSheet,
   getResultSheetFile,
@@ -36,6 +37,7 @@ import { validate } from "../middleware/validate.js";
 import {
   assignWalkInResultSchema,
   classResultTemplateQuerySchema,
+  deleteStudentResultSchema,
   listPublicResultSetsQuerySchema,
   listResultSetsQuerySchema,
   manualResultSheetSchema,
@@ -69,6 +71,12 @@ resultRouter.post(
   validateSheet,
   validate(assignWalkInResultSchema),
   assignWalkInResult,
+);
+resultRouter.post(
+  "/:id/classes/:classLevel/delete-student",
+  validateSheet,
+  validate(deleteStudentResultSchema),
+  deleteStudentResult,
 );
 resultRouter.delete("/:id/classes/:classLevel", validateSheet, deleteResultSheet);
 resultRouter.get("/:id/classes/:classLevel", validateSheet, getResultSheet);

@@ -2,6 +2,7 @@ import type { RequestHandler, Response } from "express";
 import type {
   AssignWalkInResultInput,
   ClassResultTemplateQuery,
+  DeleteStudentResultInput,
   ListResultSetsQuery,
   ManualResultSheetInput,
   ResultSheetParams,
@@ -71,6 +72,16 @@ export const assignWalkInResult: RequestHandler = async (req, res) => {
     await resultService.assignWalkInResult(
       sheetParams(req.params),
       req.body as AssignWalkInResultInput,
+    ),
+  );
+};
+
+export const deleteStudentResult: RequestHandler = async (req, res) => {
+  sendSuccess(
+    res,
+    await resultService.deleteStudentResult(
+      sheetParams(req.params),
+      req.body as DeleteStudentResultInput,
     ),
   );
 };

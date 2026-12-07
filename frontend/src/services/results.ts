@@ -72,6 +72,18 @@ export function assignWalkInResult(
   );
 }
 
+/** Delete one student's result (marks, report card, saved OMR) from a class sheet. */
+export function deleteStudentResult(
+  resultSetId: string,
+  classLevel: number,
+  input: { roll: string; name: string; matchIndex?: number },
+) {
+  return adminApi<{ ok: true; sheetRemoved: boolean }>(
+    `${sheetPath(BASE, resultSetId, classLevel)}/delete-student`,
+    { method: "POST", body: input },
+  );
+}
+
 /** Columns for a class table: the saved sheet's, or the answer key's subjects. */
 export function getClassResultTemplate(query: {
   schoolId: string;

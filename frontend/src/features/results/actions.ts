@@ -56,6 +56,27 @@ export async function assignWalkInResultAction(
   }
 }
 
+/** Delete one student's result; their report card and OMR are removed with it. */
+export async function deleteStudentResultAction(
+  resultSetId: string,
+  classLevel: number,
+  input: { roll: string; name: string; matchIndex?: number },
+) {
+  try {
+    const result = await resultService.deleteStudentResult(resultSetId, classLevel, input);
+    revalidateResultViews();
+    return { ok: true as const, sheetRemoved: result.sheetRemoved };
+  } catch (error) {
+    const message =
+      error instanceof ApiError
+        ? error.message
+        : error instanceof Error
+          ? error.message
+          : "Couldn't delete the result";
+    return { ok: false as const, message };
+  }
+}
+
 export async function setResultPublishedAction(id: string, published: boolean) {
   // No revalidatePath — refreshes the current page and blinks every publish switch.
   // Optimistic UI + SSE update portals / other tabs.
