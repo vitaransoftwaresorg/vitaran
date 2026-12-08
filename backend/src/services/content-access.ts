@@ -2,6 +2,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { SchoolType } from "../generated/prisma/enums.js";
 import * as schoolClassRepository from "../repositories/school-class.repository.js";
 import * as sectionRepository from "../repositories/section.repository.js";
+import { subjectsForClassLevel } from "../utils/subject.js";
 import type { SchoolAccountDto } from "./school.service.js";
 import type { TeacherAccountDto } from "./teacher.service.js";
 
@@ -233,6 +234,63 @@ export function assignedSubjects(
   ];
 }
 
+/** Class setup subjects for a program+class (offerings → catalog → band defaults). */
+export function classSubjectsForProgram(
+  schoolPrograms: Array<{
+    programCode: string;
+    catalogSubjects?: string[];
+    classes: Array<{ classLevel: number; subjects: string[] }>;
+  }>,
+  programCode: string,
+  classLevel: number,
+): string[] {
+  const program = schoolPrograms.find((row) => row.programCode === programCode);
+  if (program) {
+    const fromClass = program.classes.find((row) => row.classLevel === classLevel)?.subjects ?? [];
+    if (fromClass.length) return [...new Set(fromClass.map((subject) => String(subject)))];
+    if (program.catalogSubjects?.length) {
+      return [...new Set(program.catalogSubjects.map((subject) => String(subject)))];
+    }
+  }
+  return subjectsForClassLevel(classLevel);
+}
+
+/**
+ * Class teacher → every subject for that class.
+ * Subject teacher → only assigned subjects.
+ */
+export function subjectsVisibleToTeacher(
+  teacher: TeacherAccountDto,
+  student: StudentScope,
+): string[] {
+  if (isClassTeacherOf(teacher, student)) {
+    return classSubjectsForProgram(
+      teacher.school.schoolPrograms,
+      student.programCode,
+      student.classLevel,
+    );
+  }
+  return assignedSubjects(teacher, student);
+}
+
+/** program:class:SUBJECT keys for resources (CT expands to all class subjects). */
+export function teacherResourceSubjectKeys(teacher: TeacherAccountDto): Set<string> {
+  const keys = new Set<string>();
+  for (const row of teacher.assignments) {
+    keys.add(`${row.programCode}:${row.classLevel}:${String(row.subject).toUpperCase()}`);
+  }
+  for (const slot of teacher.classTeacherSections) {
+    for (const subject of classSubjectsForProgram(
+      teacher.school.schoolPrograms,
+      slot.programCode,
+      slot.classLevel,
+    )) {
+      keys.add(`${slot.programCode}:${slot.classLevel}:${String(subject).toUpperCase()}`);
+    }
+  }
+  return keys;
+}
+
 export function teacherCanAccessStudent(teacher: TeacherAccountDto, student: StudentScope) {
   return isClassTeacherOf(teacher, student) || assignedSubjects(teacher, student).length > 0;
 }
@@ -284,7 +342,11 @@ export function resultSheetClassFilter(
 }
 
 export function teacherSubjects(teacher: TeacherAccountDto): string[] {
-  return [...new Set(teacher.assignments.map((a) => a.subject))];
+  const fromAssignments = teacher.assignments.map((row) => String(row.subject));
+  const fromClassTeacher = teacher.classTeacherSections.flatMap((slot) =>
+    classSubjectsForProgram(teacher.school.schoolPrograms, slot.programCode, slot.classLevel),
+  );
+  return [...new Set([...fromAssignments, ...fromClassTeacher])];
 }
 
 export function teacherClassLevels(teacher: TeacherAccountDto): number[] {

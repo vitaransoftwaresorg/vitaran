@@ -6,6 +6,7 @@ import {
   programCodesFromSlots,
 } from "@/features/schools/content-slots";
 import { verifyTeacherSession } from "@/features/teacher-auth/session";
+import { teacherResourceAssignments } from "@/features/teachers/subject-access";
 import {
   listSchoolClassOrganization,
   listTeacherClassOrganization,
@@ -63,18 +64,17 @@ export async function loadSchoolPortalResourcesAction(): Promise<PortalResources
   };
 }
 
-/** Teacher portal — enrolled school classes ∩ this teacher's assignments. */
+/** Teacher portal — class teachers get all class subjects; others only assigned. */
 export async function loadTeacherPortalResourcesAction(): Promise<PortalResourcesPayload> {
   const teacher = await verifyTeacherSession();
   const organization = await listTeacherClassOrganization();
   const schoolSlots = contentSlotsFromSchool(teacher.school.schoolPrograms, organization);
-  const teacherKeys = new Set(
-    teacher.assignments.map((row) => `${row.programCode}:${row.classLevel}`),
-  );
+  const expanded = teacherResourceAssignments(teacher);
+  const teacherKeys = new Set(expanded.map((row) => `${row.programCode}:${row.classLevel}`));
   const slots = schoolSlots.filter((slot) =>
     teacherKeys.has(`${slot.programCode}:${slot.classLevel}`),
   );
-  const assignments = teacher.assignments.filter((row) =>
+  const assignments = expanded.filter((row) =>
     slots.some(
       (slot) =>
         slot.programCode === row.programCode && slot.classLevel === row.classLevel,

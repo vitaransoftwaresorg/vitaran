@@ -24,7 +24,7 @@ export default async function TeacherResourcesPage() {
       <>
         <PageHeader
           title="Teacher resources"
-          description="PDFs for your assigned regular catalog programs, classes, and subjects."
+          description="Class teachers see every subject for their class. Subject teachers see only assigned subjects."
         />
         <SchoolStudentResourcesPanel
           resources={studentResources}
@@ -39,7 +39,7 @@ export default async function TeacherResourcesPage() {
   return (
     <PortalResourcesBoard
       role="teacher"
-      description="Solution books for your assigned programs, classes, and subjects."
+      description="Class teachers see every subject for their class. Subject teachers see only assigned subjects."
       initialPayload={initialPayload}
     />
   );

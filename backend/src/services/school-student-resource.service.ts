@@ -5,7 +5,11 @@ import { deleteObject, getObject, replaceObject } from "./object-storage.js";
 import { AppError } from "../utils/app-error.js";
 import { subjectsForClassLevel } from "../utils/subject.js";
 import { notifyContentChanged } from "../utils/content-events.js";
-import { loadOrganizationSlots, type ContentActor } from "./content-access.js";
+import {
+  loadOrganizationSlots,
+  teacherResourceSubjectKeys,
+  type ContentActor,
+} from "./content-access.js";
 import type { SchoolAccountDto } from "./school.service.js";
 
 const KIND = "schools";
@@ -208,14 +212,9 @@ export async function listPortalSchoolStudentResources(actor: ContentActor) {
   );
 
   if (actor.kind === "teacher") {
-    const allowed = new Set(
-      actor.teacher.assignments.map(
-        (row) =>
-          `${row.programCode}:${row.classLevel}:${String(row.subject).toUpperCase()}`,
-      ),
-    );
+    const allowed = teacherResourceSubjectKeys(actor.teacher);
     filtered = filtered.filter((row) =>
-      allowed.has(`${row.programCode}:${row.classLevel}:${row.subject}`),
+      allowed.has(`${row.programCode}:${row.classLevel}:${String(row.subject).toUpperCase()}`),
     );
   }
 

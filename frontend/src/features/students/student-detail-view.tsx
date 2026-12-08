@@ -87,6 +87,8 @@ type StudentDetailViewProps = {
   performancePortal?: PerformancePortal;
   /** Portal that serves the printable profile PDF; defaults to `performancePortal`. */
   portal?: PerformancePortal;
+  /** When set (e.g. teacher portal), limits Subjects report menu to these codes. */
+  subjects?: string[];
 };
 
 export function StudentDetailView({
@@ -101,6 +103,7 @@ export function StudentDetailView({
   performance,
   performancePortal,
   portal = performancePortal,
+  subjects,
 }: StudentDetailViewProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -108,6 +111,14 @@ export function StudentDetailView({
   const canDelete = Boolean(onDeleted || adminFlat || afterDeleteHref);
   const actionsVisible = showActions ?? (canEdit || canDelete);
   const classLabel = classWithSectionLabel(student.classLevel, student.sectionName);
+  const reportSubjects =
+    subjects ??
+    [
+      ...new Set([
+        ...(performance ?? []).flatMap((test) => test.subjects.map((subject) => subject.label)),
+        ...subjectsForClassLevel(student.classLevel),
+      ]),
+    ];
 
   return (
     <div className="space-y-3">
@@ -137,14 +148,7 @@ export function StudentDetailView({
                   schoolName={student.school?.name ?? student.schoolName}
                   programName={student.programName}
                   classLevel={student.classLevel}
-                  subjects={[
-                    ...new Set([
-                      ...(performance ?? []).flatMap((test) =>
-                        test.subjects.map((subject) => subject.label),
-                      ),
-                      ...subjectsForClassLevel(student.classLevel),
-                    ]),
-                  ]}
+                  subjects={reportSubjects}
                   outlineClassName={INVERTED_OUTLINE}
                 />
               ) : null}

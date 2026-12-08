@@ -1,7 +1,9 @@
 import { displaySectionName } from "@/features/schools/section-label";
 import { capitalizeWords } from "@/features/schools/schema";
+import { subjectsVisibleToTeacher } from "@/features/teachers/subject-access";
 import type { SchoolProgramOffering } from "@/types/program";
 import type { Student } from "@/types/student";
+import type { TeacherAccount } from "@/types/teacher";
 import type { PerformancePortal } from "./portal";
 import { subjectsForSchoolClass } from "./report-subjects";
 import { ClassProfilesPdfActions } from "./student-pdf-actions";
@@ -31,11 +33,14 @@ export function StudentsByClass({
   portal,
   students,
   schoolPrograms,
+  teacher,
   emptyMessage,
 }: {
   portal: PerformancePortal;
   students: Student[];
   schoolPrograms?: SchoolProgramOffering[];
+  /** When set, class teachers see all class subjects; others only assigned. */
+  teacher?: TeacherAccount;
   emptyMessage?: string;
 }) {
   const groups = classGroups(students);
@@ -48,7 +53,9 @@ export function StudentsByClass({
       {groups.map((group) => {
         const sample = group.students[0];
         const subjects = sample
-          ? subjectsForSchoolClass(schoolPrograms, sample.classLevel, sample.programId)
+          ? teacher
+            ? subjectsVisibleToTeacher(teacher, sample, schoolPrograms)
+            : subjectsForSchoolClass(schoolPrograms, sample.classLevel, sample.programId)
           : [];
         return (
           <section key={group.key} className="space-y-2">

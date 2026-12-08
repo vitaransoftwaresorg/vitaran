@@ -44,6 +44,7 @@ export default async function TeacherStudentsPage({
           portal="teacher"
           students={list.items}
           schoolPrograms={teacher.school.schoolPrograms}
+          teacher={teacher}
           emptyMessage="No students in your classes yet."
         />
         {list.pagination.total > 0 ? (

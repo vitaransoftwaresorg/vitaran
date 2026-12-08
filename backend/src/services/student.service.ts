@@ -15,7 +15,10 @@ import type {
 import { AppError } from "../utils/app-error.js";
 import { notifyContentChanged } from "../utils/content-events.js";
 import { downloadFileName } from "../utils/download-file-name.js";
-import type { ContentActor } from "./content-access.js";
+import {
+  subjectsVisibleToTeacher,
+  type ContentActor,
+} from "./content-access.js";
 import { getObject } from "./object-storage.js";
 import { getRankCards } from "./rank-card.service.js";
 import {
@@ -810,12 +813,28 @@ export async function getStudentReportCardPdf(
       logos,
     );
   } else {
+    const teacher =
+      viewer && "kind" in viewer && viewer.kind === "teacher" ? viewer.teacher : null;
+    const allowed =
+      teacher != null
+        ? subjectsVisibleToTeacher(teacher, {
+            programCode: student.programCode,
+            classLevel: student.classLevel,
+            sectionId: student.sectionId,
+          }).map((subject) => canonicalSubject(subject))
+        : null;
+    const allowedSet = allowed != null ? new Set(allowed.filter(Boolean)) : null;
+    if (wanted && allowedSet && !allowedSet.has(canonicalSubject(wanted))) {
+      throw new AppError(403, "Not assigned to this subject");
+    }
+
     // Dedupe MATHS↔MATHEMATICS (and SCIENCES↔SCIENCE) so one menu subject maps to marks.
     const byCanonical = new Map<string, string>();
     for (const label of tests.flatMap((test) => test.subjects.map((row) => row.label))) {
       const code = canonicalSubject(label);
       if (!code || byCanonical.has(code)) continue;
       if (wanted && code !== canonicalSubject(wanted)) continue;
+      if (allowedSet && !allowedSet.has(code)) continue;
       byCanonical.set(code, wanted && code === canonicalSubject(wanted) ? wanted : label);
     }
     const labels = [...byCanonical.values()];
