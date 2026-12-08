@@ -20,8 +20,18 @@ const KNOWN_SUBJECT = /\bmath|\bphys|\bchem|\bbio|\bscience|\benglish|\bsocial|\
 
 const foldLabel = (label: string) => label.replaceAll("\n", " ").replace(/\s+/g, " ").trim().toLowerCase();
 
-export const foldRoll = (value: ResultCell | undefined) =>
-  String(value ?? "").trim().toUpperCase().replace(/\s+/g, "");
+/** True for empty / placeholder / all-zero regs — never a unique student key. */
+export function isBlankRoll(value: ResultCell | undefined) {
+  const raw = String(value ?? "").trim();
+  if (!raw || raw === "-" || raw === "—" || raw === "–") return true;
+  const digits = raw.replace(/\D/g, "");
+  return digits.length === 0 || /^0+$/.test(digits);
+}
+
+export const foldRoll = (value: ResultCell | undefined) => {
+  if (isBlankRoll(value)) return "";
+  return String(value ?? "").trim().toUpperCase().replace(/\s+/g, "");
+};
 /** Collapse name spacing/case so OMR walk-ins can match the roster student. */
 export const foldName = (value: ResultCell | undefined) =>
   String(value ?? "").replaceAll("\n", " ").replace(/\s+/g, " ").trim().toLowerCase();

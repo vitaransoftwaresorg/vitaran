@@ -110,8 +110,19 @@ export function columnsForExamSubjects(
 }
 
 export const foldLabel = (label: string) => label.replaceAll("\n", " ").replace(/\s+/g, " ").trim().toLowerCase();
-export const foldRoll = (value: CellValue | undefined) =>
-  String(value ?? "").trim().toUpperCase().replace(/\s+/g, "");
+
+/** Empty / placeholder / all-zero regs — never a unique student key (all schools). */
+export function isBlankRoll(value: CellValue | undefined) {
+  const raw = String(value ?? "").trim();
+  if (!raw || raw === "-" || raw === "—" || raw === "–") return true;
+  const digits = raw.replace(/\D/g, "");
+  return digits.length === 0 || /^0+$/.test(digits);
+}
+
+export const foldRoll = (value: CellValue | undefined) => {
+  if (isBlankRoll(value)) return "";
+  return String(value ?? "").trim().toUpperCase().replace(/\s+/g, "");
+};
 /** Collapse name spacing/case so OMR walk-ins can match the roster student. */
 export const foldName = (value: CellValue | undefined) =>
   String(value ?? "").replaceAll("\n", " ").replace(/\s+/g, " ").trim().toLowerCase();

@@ -19,11 +19,13 @@ import type { ResultCell, ResultSheet } from "@/types/result";
 import { studentCount } from "./constants";
 import { formatMarks, type ClassScan } from "@/types/scan";
 import { ClassSheetExports } from "./class-sheet-exports";
+import { matchClassScansToRows } from "./match-class-scan";
 import { OmrCell } from "./omr-files";
 import { RankCardCell } from "./rank-card-files";
 import {
   columnRole,
   ensureRankColumns,
+  foldName,
   foldRoll,
   maxFromLabel,
   numberCell,
@@ -160,8 +162,8 @@ export function ResultSheetCard({
         testId: files.testId,
       }
     : null;
-  const scanByRoll = new Map((files?.scans ?? []).map((scan) => [foldRoll(scan.rollNo), scan]));
   const rollOf = (row: ResultCell[]) => (rollCol >= 0 ? String(row[rollCol] ?? "").trim() : "");
+  const nameOf = (row: ResultCell[]) => (nameCol >= 0 ? String(row[nameCol] ?? "").trim() : "");
   const hasMarks = (row: ResultCell[]) => markCols.some((index) => numberCell(row[index]) != null);
   const studentRoll = (row: ResultCell[]) => {
     const roll = rollCol >= 0 ? row[rollCol] : null;
@@ -197,11 +199,39 @@ export function ResultSheetCard({
       : displaySheet.rows.map((row, position) =>
           row.map((cell, index) => (index === serialCol ? position + 1 : cell)),
         );
-  const visible = deferredQuery
-    ? rows.filter((row) =>
-        row.some((value) => value !== null && String(value).toLowerCase().includes(deferredQuery)),
-      )
-    : rows;
+  const blankNameIndexByRow = (() => {
+    const counts = new Map<string, number>();
+    const indexes = new Map<number, number>();
+    rows.forEach((row, index) => {
+      if (foldRoll(rollOf(row))) return;
+      const name = foldName(nameOf(row));
+      if (!name) return;
+      const next = counts.get(name) ?? 0;
+      indexes.set(index, next);
+      counts.set(name, next + 1);
+    });
+    return indexes;
+  })();
+  const scanByRowIndex = matchClassScansToRows(
+    files?.scans ?? [],
+    rows.map((row, index) => ({
+      key: String(index),
+      roll: rollOf(row),
+      name: nameOf(row),
+      blankNameIndex: blankNameIndexByRow.get(index),
+    })),
+  );
+  const visible = (
+    deferredQuery
+      ? rows
+          .map((row, index) => ({ row, index }))
+          .filter(({ row }) =>
+            row.some(
+              (value) => value !== null && String(value).toLowerCase().includes(deferredQuery),
+            ),
+          )
+      : rows.map((row, index) => ({ row, index }))
+  );
 
   return (
     <section className="overflow-hidden rounded-2xl border border-brand-100 bg-white shadow-[0_12px_32px_-20px_rgb(25_28_95/0.35)]">
@@ -298,7 +328,7 @@ export function ResultSheetCard({
               </TableRow>
             </TableHeader>
             <TableBody className="[&_tr:last-child]:border-b">
-              {visible.map((row, rowIndex) => (
+              {visible.map(({ row, index: rowIndex }) => (
                 <TableRow key={rowIndex} className="border-0 hover:bg-brand-50/50">
                   {shown.map((index) => {
                     const role = roles[index];
@@ -352,7 +382,10 @@ export function ResultSheetCard({
                         />
                       </TableCell>
                       <TableCell className="border border-neutral-300 px-1 py-1 text-center">
-                        <OmrCell scan={scanByRoll.get(foldRoll(rollOf(row)))} basePath={files.basePath} />
+                        <OmrCell
+                          scan={scanByRowIndex.get(String(rowIndex))}
+                          basePath={files.basePath}
+                        />
                       </TableCell>
                     </>
                   ) : null}

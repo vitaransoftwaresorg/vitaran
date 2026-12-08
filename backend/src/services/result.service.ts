@@ -1211,10 +1211,14 @@ function projectSheetOntoRoster(
     }
     const name = nameCol >= 0 ? foldName(saved[nameCol]) : "";
     const matches = name ? rosterNameIndexes.get(name) : undefined;
-    // Same person as a unique roster name (wrong/blank OMR roll) → merge, don’t duplicate.
+    // Auto-bind only onto an empty roster seat. If that student already has marks,
+    // keep this as a walk-in so operators can Assign a blank/wrong reg.
     if (matches?.length === 1) {
-      absorbMarks(rosterRows[matches[0]!]!, saved, roles);
-      return;
+      const target = rosterRows[matches[0]!]!;
+      if (rowHasMarkCells(saved, roles) && !rowHasMarkCells(target, roles)) {
+        absorbMarks(target, saved, roles);
+        return;
+      }
     }
     const copy = columns.map((_, index) => saved[index] ?? null);
     if (!name) {
@@ -1239,11 +1243,13 @@ function projectSheetOntoRoster(
   for (const saved of blankByName.values()) takeWalkInOrAbsorb(saved);
   for (const saved of blankUnnamed) takeWalkInOrAbsorb(saved);
   walkInRows.push(...walkInByName.values());
+  // Drop markless ghosts (blank/wrong OMR leftovers) for every school — keep only scored walk-ins.
+  const scoredWalkIns = walkInRows.filter((row) => rowHasMarkCells(row, roles));
 
   const rankedRoster = byRank(columns, recomputeSheet(columns, rosterRows, classLevel));
-  if (walkInRows.length === 0) return rankedRoster;
+  if (scoredWalkIns.length === 0) return rankedRoster;
 
-  const rankedWalkIns = byRank(columns, recomputeSheet(columns, walkInRows, classLevel));
+  const rankedWalkIns = byRank(columns, recomputeSheet(columns, scoredWalkIns, classLevel));
   const serialCol = roles.indexOf("serial");
   const combined = [...rankedRoster, ...rankedWalkIns];
   if (serialCol < 0) return combined;

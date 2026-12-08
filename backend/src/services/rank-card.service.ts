@@ -49,7 +49,10 @@ async function omrCounts(
       const column = subjectColumn(columns, score.subject);
       if (column >= 0) subjects.set(column, { right: score.correct, wrong: score.wrong, blank: score.blank });
     }
-    byRoll.set(foldRoll(scan.rollNo), subjects);
+    const roll = foldRoll(scan.rollNo);
+    // Blank rolls are shared — never index OMR counts under "" for every student.
+    if (!roll) continue;
+    byRoll.set(roll, subjects);
   }
   return { byRoll, testId: scans[0]?.testId ?? "" };
 }

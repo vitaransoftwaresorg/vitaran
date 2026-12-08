@@ -42,6 +42,7 @@ import { saveManualResultAction } from "./actions";
 import { AssignWalkInRollButton } from "./assign-walk-in-roll";
 import { ClassSheetExports } from "./class-sheet-exports";
 import { DeleteStudentResultButton } from "./delete-student-result";
+import { matchClassScansToRows, unmatchedBlankScans } from "./match-class-scan";
 import { OmrCell } from "./omr-files";
 import { RankCardCell } from "./rank-card-files";
 import type { DrivePath, DriveSchool } from "./drive-path";
@@ -190,9 +191,15 @@ function buildRows(
     }
     const name = savedName >= 0 ? foldName(savedRow[savedName]) : "";
     const matches = name ? rosterNameIndexes.get(name) : undefined;
+    // Only auto-bind when that roster seat is still empty — otherwise keep a walk-in
+    // so Assign stays available for blank/wrong-reg saves.
     if (matches?.length === 1) {
-      absorbMarkCells(roster[matches[0]!]!.cells, fromSaved(savedRow), roles);
-      return;
+      const target = roster[matches[0]!]!;
+      const incoming = fromSaved(savedRow);
+      if (rowHasMarkCells(incoming, roles) && !rowHasMarkCells(target.cells, roles)) {
+        absorbMarkCells(target.cells, incoming, roles);
+        return;
+      }
     }
     const cells = fromSaved(savedRow);
     if (!name) {
@@ -216,10 +223,42 @@ function buildRows(
     takeWalkInOrAbsorb(savedRow, `walk-in:blank:unnamed:${index}`);
   });
   walkIns.push(...walkInByName.values());
+  // Same rule as backend: markless walk-ins are OMR ghosts — hide on every school.
+  const scoredWalkIns = walkIns.filter((row) => rowHasMarkCells(row.cells, roles));
 
   const rankedRoster = byRank(columns, roster, classLevel);
-  if (walkIns.length === 0) return rankedRoster;
-  return [...rankedRoster, ...byRank(columns, walkIns, classLevel)];
+  if (scoredWalkIns.length === 0) return rankedRoster;
+  return [...rankedRoster, ...byRank(columns, scoredWalkIns, classLevel)];
+}
+
+/** Blank OMRs with no sheet row yet — one walk-in each so Assign works (all schools). */
+function withUnmatchedBlankScanWalkIns(
+  columns: string[],
+  rows: BoardRow[],
+  scans: ClassScan[],
+  classLevel: number,
+): BoardRow[] {
+  const roles = columns.map(columnRole);
+  const rollCol = roles.indexOf("roll");
+  const nameCol = roles.indexOf("name");
+  const classCol = roles.indexOf("class");
+  const matched = matchClassScansToRows(
+    scans,
+    rows.map((row) => ({
+      key: row.key,
+      roll: rollCol >= 0 ? cellText(row.cells[rollCol]) : "",
+      name: nameCol >= 0 ? cellText(row.cells[nameCol]) : "",
+    })),
+  );
+  const extras = unmatchedBlankScans(scans, matched).map((scan) => {
+    const cells = columns.map(() => null as ResultCell);
+    if (nameCol >= 0) cells[nameCol] = scan.studentName.trim() || null;
+    if (rollCol >= 0) cells[rollCol] = null;
+    if (classCol >= 0) cells[classCol] = String(classLevel);
+    return { key: `walk-in:blank-scan:${scan.id}`, cells };
+  });
+  if (extras.length === 0) return rows;
+  return [...rows, ...extras];
 }
 
 /** Highest total first (class rank order); students without marks go last. */
@@ -309,10 +348,6 @@ export function ClassResultsBoard({
     () => ensureRankColumns(columnsProp, [], path.classLevel).columns,
     [columnsProp, path.classLevel],
   );
-  const scanByRoll = useMemo(
-    () => new Map(scans.map((scan) => [foldRoll(scan.rollNo), scan])),
-    [scans],
-  );
   const cardTarget =
     resultSet && sheet ? { resultSetId: resultSet.id, classLevel: path.classLevel } : null;
   /** Rank cards come from saved results, so only students with saved marks get one. */
@@ -331,7 +366,12 @@ export function ClassResultsBoard({
   }, [sheet]);
   const router = useRouter();
   const [rows, setRows] = useState(() =>
-    buildRows(columns, students, sheet, path.classLevel),
+    withUnmatchedBlankScanWalkIns(
+      columns,
+      buildRows(columns, students, sheet, path.classLevel),
+      scans,
+      path.classLevel,
+    ),
   );
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
@@ -368,8 +408,15 @@ export function ClassResultsBoard({
   // Skip while local edits are pending so typing isn't interrupted.
   useEffect(() => {
     if (dirtyRef.current) return;
-    setRows(buildRows(columns, students, sheet, path.classLevel));
-  }, [columns, students, sheet, path.classLevel]);
+    setRows(
+      withUnmatchedBlankScanWalkIns(
+        columns,
+        buildRows(columns, students, sheet, path.classLevel),
+        scans,
+        path.classLevel,
+      ),
+    );
+  }, [columns, students, sheet, path.classLevel, scans]);
 
   const roles = useMemo(() => columns.map(columnRole), [columns]);
   const rollCol = roles.indexOf("roll");
@@ -407,6 +454,25 @@ export function ClassResultsBoard({
     }
     return indexes;
   }, [rows, nameCol]);
+  /** One OMR per row — blank rolls match by name only (never share one blank scan). */
+  const scanByRowKey = useMemo(() => {
+    const matched = matchClassScansToRows(
+      scans,
+      rows.map((row) => ({
+        key: row.key,
+        roll: rollCol >= 0 ? cellText(row.cells[rollCol]) : "",
+        name: nameCol >= 0 ? cellText(row.cells[nameCol]) : "",
+        blankNameIndex: blankNameMatchIndex.get(row.key),
+      })),
+    );
+    const byId = new Map(scans.map((scan) => [scan.id, scan]));
+    for (const row of rows) {
+      if (!row.key.startsWith("walk-in:blank-scan:")) continue;
+      const scan = byId.get(row.key.slice("walk-in:blank-scan:".length));
+      if (scan) matched.set(row.key, scan);
+    }
+    return matched;
+  }, [scans, rows, rollCol, nameCol, blankNameMatchIndex]);
   const visibleRows = useMemo(
     () =>
       rows
@@ -680,6 +746,9 @@ export function ClassResultsBoard({
                   const isWalkIn = row.key.startsWith("walk-in:");
                   const sourceRoll = rollCol >= 0 ? cellText(row.cells[rollCol]) : "";
                   const sourceName = nameCol >= 0 ? cellText(row.cells[nameCol]) : "";
+                  // Blank/wrong-reg saves are not roster profiles — no name/roll hyperlink,
+                  // but they must keep Assign so the operator can bind a registration.
+                  const needsAssign = isWalkIn || !foldRoll(sourceRoll);
                   const sourceMatchIndex = isWalkIn
                     ? row.key.startsWith("walk-in:blank:")
                       ? (blankNameMatchIndex.get(row.key) ?? 0)
@@ -739,8 +808,8 @@ export function ClassResultsBoard({
                         >
                           {(role === "name" || role === "roll") &&
                           cellText(value) &&
-                          !row.key.startsWith("saved:") &&
-                          !row.key.startsWith("walk-in:") ? (
+                          !needsAssign &&
+                          !row.key.startsWith("saved:") ? (
                             <ProfileLink onClick={() => openStudent(row.key)}>
                               {cellText(value)}
                             </ProfileLink>
@@ -762,23 +831,11 @@ export function ClassResultsBoard({
                       />
                     </TableCell>
                     <TableCell className="px-1.5 py-1 text-center">
-                      <OmrCell
-                        scan={
-                          scanByRoll.get(foldRoll(sourceRoll)) ??
-                          (isWalkIn && !sourceRoll
-                            ? scans.find(
-                                (scan) =>
-                                  !foldRoll(scan.rollNo) &&
-                                  scan.studentName.trim().toLowerCase() ===
-                                    sourceName.trim().toLowerCase(),
-                              )
-                            : undefined)
-                        }
-                      />
+                      <OmrCell scan={scanByRowKey.get(row.key)} />
                     </TableCell>
                     {resultSet ? (
                       <TableCell className="px-1.5 py-1 text-center">
-                        {isWalkIn ? (
+                        {needsAssign ? (
                           <AssignWalkInRollButton
                             resultSetId={resultSet.id}
                             classLevel={path.classLevel}
