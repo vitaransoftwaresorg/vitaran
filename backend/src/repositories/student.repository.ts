@@ -226,6 +226,29 @@ export function deleteStudent(id: string) {
   return prisma.student.delete({ where: { id } });
 }
 
+/** Active students with blank / all-zero registration (OMR name-only walk-ins that were wrongly enrolled). */
+export function listActiveBlankRollStudents(schoolId: string) {
+  return prisma.student.findMany({
+    where: {
+      schoolId,
+      status: StudentStatus.ACTIVE,
+      OR: [
+        { rollNo: "" },
+        { rollNo: { in: ["0", "00", "000", "0000", "00000", "000000", "0000000"] } },
+      ],
+    },
+    select: { id: true, rollNo: true, name: true, classLevel: true },
+  });
+}
+
+export function setStudentsStatus(ids: string[], status: StudentStatus) {
+  if (ids.length === 0) return Promise.resolve({ count: 0 });
+  return prisma.student.updateMany({
+    where: { id: { in: ids } },
+    data: { status },
+  });
+}
+
 export function listRollsBySectionId(sectionId: string) {
   return prisma.student.findMany({
     where: { sectionId },

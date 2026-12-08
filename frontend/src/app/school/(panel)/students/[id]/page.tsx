@@ -8,9 +8,10 @@ export const metadata: Metadata = { title: "Student" };
 type Props = { params: Promise<{ id: string }> };
 
 function rosterHref(student: { classLevel: number; sectionName: string | null }) {
-  return `/school/students?${new URLSearchParams({
-    class: String(student.classLevel),
-  })}`;
+  const params = new URLSearchParams({ class: String(student.classLevel) });
+  const section = student.sectionName?.trim();
+  if (section) params.set("section", section.replace(/\s+/g, "").toUpperCase());
+  return `/school/students?${params}`;
 }
 
 export default async function SchoolStudentDetailPage({ params }: Props) {

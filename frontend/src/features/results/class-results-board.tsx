@@ -152,11 +152,17 @@ function buildRows(
       row && source >= 0 ? (row[source] ?? null) : null,
     );
 
-  // One row per registration — duplicate roster imports must not multiply the table.
+  // One roster seat per registration; blank-roll seats dedupe by name.
   const seenRolls = new Set<string>();
+  const seenBlankNames = new Set<string>();
   const uniqueStudents = students.filter((student) => {
     const roll = foldRoll(student.rollNo);
-    if (!roll) return true;
+    if (!roll) {
+      const name = foldName(student.name);
+      if (!name || seenBlankNames.has(name)) return false;
+      seenBlankNames.add(name);
+      return true;
+    }
     if (seenRolls.has(roll)) return false;
     seenRolls.add(roll);
     return true;
@@ -191,21 +197,23 @@ function buildRows(
       if (classText && !classCellMatches(classText, classLevel)) return;
     }
     const name = savedName >= 0 ? foldName(savedRow[savedName]) : "";
-    const rowRoll = savedRoll >= 0 ? foldRoll(savedRow[savedRoll]) : "";
     const matches = name ? rosterNameIndexes.get(name) : undefined;
-    // Wrong-reg + unique name may merge onto an empty roster seat.
-    // Blank-reg stays a walk-in on this test only (not every test’s roster list).
-    if (rowRoll && matches?.length === 1) {
+    const incoming = fromSaved(savedRow);
+    // Unique roster name: put marks on that seat for this test. Never keep a
+    // second same-name walk-in next to a roster row that already has marks.
+    if (matches?.length === 1) {
       const target = roster[matches[0]!]!;
-      const incoming = fromSaved(savedRow);
       if (rowHasMarkCells(incoming, roles) && !rowHasMarkCells(target.cells, roles)) {
         absorbMarkCells(target.cells, incoming, roles);
         return;
       }
+      if (rowHasMarkCells(target.cells, roles)) return;
+      if (!rowHasMarkCells(incoming, roles)) return;
     }
-    const cells = fromSaved(savedRow);
+    // True walk-in (name not on roster / ambiguous) — this test only, never a roster create.
+    const cells = incoming;
     if (!name) {
-      walkIns.push({ key, cells });
+      if (rowHasMarkCells(cells, roles)) walkIns.push({ key, cells });
       return;
     }
     const prior = walkInByName.get(name);

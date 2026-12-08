@@ -53,10 +53,10 @@ export default async function SchoolSubjectReportsPage({
   return (
     <div className="w-full space-y-4">
       <PageHeader
-        title="Subject Reports"
+        title={classLevel != null ? `Class ${classLevel}` : "Subject Reports"}
         description={
           classLevel != null
-            ? `Class ${classLevel} · test percentages and averages`
+            ? "Test percentages and averages"
             : "Open a class — each folder shows its program name"
         }
         count={report?.rows.length}

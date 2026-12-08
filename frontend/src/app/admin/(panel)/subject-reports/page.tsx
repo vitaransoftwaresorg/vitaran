@@ -49,7 +49,7 @@ export default async function AdminSubjectReportsPage({
   return (
     <div className="w-full space-y-4">
       <PageHeader
-        title="Subject Reports"
+        title={classLevel != null ? `Class ${classLevel}` : "Subject Reports"}
         description={description}
         count={report?.rows.length}
       />

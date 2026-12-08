@@ -64,10 +64,10 @@ export default async function TeacherSubjectReportsPage({
   return (
     <div className="w-full space-y-4">
       <PageHeader
-        title="Subject Reports"
+        title={allowedClass != null ? `Class ${allowedClass}` : "Subject Reports"}
         description={
           allowedClass != null
-            ? `Class ${allowedClass} · test percentages and averages`
+            ? "Test percentages and averages"
             : assignedLevels.length > 0
               ? "Your assigned classes"
               : "No classes are assigned to you yet"

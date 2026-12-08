@@ -46,6 +46,7 @@ function isSectionRootLabel(label: string) {
     value === "schools" ||
     value === "head offices" ||
     value === "students" ||
+    value === "subject reports" ||
     value === "resources" ||
     value === "teacher resources" ||
     value === "omr scan" ||
@@ -69,6 +70,32 @@ function dedupeCrumbs(crumbs: PortalNavCrumb[]) {
     out.push(crumb);
   }
   return out;
+}
+
+function isHomeCrumb(crumb: PortalNavCrumb) {
+  return (
+    crumb.label === "Dashboard" ||
+    crumb.label === "Office Dashboard" ||
+    crumb.href === "/admin" ||
+    crumb.href === "/school" ||
+    crumb.href === "/teacher" ||
+    crumb.href === "/head-office"
+  );
+}
+
+/** True on the portal home (or empty trail) — hide the breadcrumb bar. */
+export function isHomeOnlyTrail(crumbs: PortalNavCrumb[]) {
+  if (crumbs.length === 0) return true;
+  if (crumbs.length > 1) return false;
+  return isHomeCrumb(crumbs[0]!);
+}
+
+/** Dashboard is in the sidebar — omit it from the trail except on the home page itself. */
+function withoutHomeCrumb(crumbs: PortalNavCrumb[]) {
+  if (crumbs.length <= 1) return crumbs;
+  const home = crumbs[0];
+  if (!home || !isHomeCrumb(home)) return crumbs;
+  return crumbs.slice(1);
 }
 
 function sectionThrough(
@@ -106,6 +133,7 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
 
   return useMemo(() => {
     const folders = driveCrumbs.filter((crumb) => !isSectionRootLabel(crumb.label));
+    const finish = (crumbs: PortalNavCrumb[]) => withoutHomeCrumb(dedupeCrumbs(crumbs));
 
     if (isAnswerKeyEditorPath(pathname)) {
       const isSchoolKey = pathname.includes("/school-keys/");
@@ -142,7 +170,7 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
         }
       }
       const leafLabel = pathname.endsWith("/edit") ? "Edit" : "Enter answers";
-      return dedupeCrumbs([...withFolderHome, ...trail, { label: leafLabel, href: pathname }]);
+      return finish([...withFolderHome, ...trail, { label: leafLabel, href: pathname }]);
     }
 
     // School Keys folders: School → Program → Test → Class.
@@ -157,12 +185,12 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
         if (!test && /test\s+\d+/i.test(crumb.label)) return false;
         return true;
       });
-      return dedupeCrumbs([...section, ...(school ? scoped : [])]);
+      return finish([...section, ...(school ? scoped : [])]);
     }
 
     if (isResultsEnterPath(pathname)) {
       const section = sectionThrough(routeCrumbs, (href) => /\/results$/.test(href));
-      return dedupeCrumbs([...section, ...folders]);
+      return finish([...section, ...folders]);
     }
 
     // Results folder list: School → Test only. Class rows are list items, not nav.
@@ -177,7 +205,7 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
         if (!test && /test\s+\d+/i.test(crumb.label)) return false;
         return true;
       });
-      return dedupeCrumbs([...section, ...(school || test ? scoped : [])]);
+      return finish([...section, ...(school || test ? scoped : [])]);
     }
 
     // Result detail: Results → Test → Class (Test links back to the class list).
@@ -201,43 +229,72 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
                 ...rest,
               ]
             : rest;
-      return dedupeCrumbs([...section, ...trail]);
+      return finish([...section, ...trail]);
     }
 
     // Students drive — always rooted at Students (never jumps into Schools).
+    // Profile pages keep School → Class → Section from drive crumbs (no UUID leaf).
     if (pathname === "/admin/schools/students" || pathname.startsWith("/admin/schools/students/")) {
-      const dashboard = routeCrumbs[0] ? [routeCrumbs[0]] : [];
       const school = searchParams.get("school");
       if (!school && pathname === "/admin/schools/students") {
-        return dedupeCrumbs([
-          ...dashboard,
-          { label: "Students", href: "/admin/schools/students" },
-        ]);
+        return finish([{ label: "Students", href: "/admin/schools/students" }]);
       }
-      const rest = routeCrumbs
-        .slice(2)
-        .filter((crumb) => crumb.label !== "Students" && crumb.label !== "Details");
-      return dedupeCrumbs([
-        ...dashboard,
+      const onProfile = pathname !== "/admin/schools/students";
+      const rest = onProfile
+        ? []
+        : routeCrumbs
+            .slice(2)
+            .filter((crumb) => crumb.label !== "Students" && crumb.label !== "Details");
+      return finish([
         { label: "Students", href: "/admin/schools/students" },
         ...folders,
         ...rest,
       ]);
     }
 
+    // School / teacher Students: keep Class → Section on profile pages.
+    if (
+      pathname === "/school/students" ||
+      pathname.startsWith("/school/students/") ||
+      pathname === "/teacher/students" ||
+      pathname.startsWith("/teacher/students/")
+    ) {
+      const section = sectionThrough(routeCrumbs, (href) => /\/students$/.test(href));
+      const onProfile = !/\/students$/.test(pathname);
+      const rest = onProfile
+        ? []
+        : routeCrumbs
+            .slice(section.length)
+            .filter((crumb) => crumb.label !== "Details" && crumb.label !== "Students");
+      return finish([...section, ...folders, ...rest]);
+    }
+
+    // Subject Reports: Subject Reports → School → Class (class is the open report).
+    if (
+      pathname === "/admin/subject-reports" ||
+      pathname === "/school/subject-reports" ||
+      pathname === "/teacher/subject-reports"
+    ) {
+      const section = sectionThrough(routeCrumbs, (href) => /\/subject-reports$/.test(href));
+      const school = searchParams.get("school");
+      const classParam = searchParams.get("class");
+      if (!school && !classParam && pathname === "/admin/subject-reports") {
+        return finish([{ label: "Subject Reports", href: pathname }]);
+      }
+      if (!classParam && (pathname === "/school/subject-reports" || pathname === "/teacher/subject-reports")) {
+        return finish([{ label: "Subject Reports", href: pathname }]);
+      }
+      return finish([...section, ...folders]);
+    }
+
     // Teachers drive: from Teachers page vs from school profile (?from=school).
     if (/\/teachers$/.test(pathname)) {
-      const dashboard = routeCrumbs[0] ? [routeCrumbs[0]] : [];
       const school = searchParams.get("school") ?? searchParams.get("schoolId");
       const fromSchool = searchParams.get("from") === "school";
       if (!school) {
-        return dedupeCrumbs([
-          ...dashboard,
-          { label: "Schools", href: "/admin/teachers" },
-        ]);
+        return finish([{ label: "Schools", href: "/admin/teachers" }]);
       }
-      return dedupeCrumbs([
-        ...dashboard,
+      return finish([
         { label: "Schools", href: fromSchool ? "/admin/schools" : "/admin/teachers" },
         ...folders,
       ]);
@@ -246,7 +303,7 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
     // Program detail / edit: Dashboard › Programs › Name [› Edit]
     if (/\/programs\/[^/]+(\/edit)?$/.test(pathname) && !pathname.endsWith("/programs/new")) {
       const section = sectionThrough(routeCrumbs, (href) => /\/programs$/.test(href));
-      return dedupeCrumbs([...section, ...folders]);
+      return finish([...section, ...folders]);
     }
 
     // Head office: Dashboard › Head Offices › Name profile [› Edit]
@@ -277,7 +334,7 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
         !folders.some((crumb) => crumb.href === officeHref)
           ? [{ label: profileLabel, href: officeHref }, ...folders]
           : folders;
-      return dedupeCrumbs([...section, ...named, ...rest]);
+      return finish([...section, ...named, ...rest]);
     }
 
     // School detail / edit: Dashboard › Schools › Name [› Edit]
@@ -308,10 +365,10 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
 
       const section = sectionThrough(routeCrumbs, (href) => /\/schools$/.test(href));
       const rest = routeCrumbs.slice(section.length).filter((crumb) => crumb.label !== "Details");
-      return dedupeCrumbs([...section, ...named, ...rest]);
+      return finish([...section, ...named, ...rest]);
     }
 
-    return dedupeCrumbs([...routeCrumbs, ...folders]);
+    return finish([...routeCrumbs, ...folders]);
   }, [
     routeCrumbs,
     driveCrumbs,

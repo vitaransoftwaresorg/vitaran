@@ -27,7 +27,9 @@ import {
   foldRoll,
   forceSubjectPaperMaxes,
   identityCell,
+  isBlankRoll,
   maxFromLabel,
+  normalizeRankHeaders,
   numberCell,
   orderedPaperSubjects,
   type RankPeerTotals,
@@ -41,6 +43,7 @@ import {
 } from "../utils/result-columns.js";
 import * as answerKeyRepository from "../repositories/answer-key.repository.js";
 import * as scanRepository from "../scan/repository.js";
+import { StudentStatus } from "../generated/prisma/enums.js";
 import * as studentRepository from "../repositories/student.repository.js";
 import { asSubjectRanges } from "../utils/answer-key-parse.js";
 import { enteredTestId } from "../utils/test-id.js";
@@ -64,6 +67,15 @@ import * as answerKeyService from "./answer-key.service.js";
 import * as settingsService from "./settings.service.js";
 
 const KIND = "results";
+
+/** Soft-remove blank-roll roster clones from older name-only saves (marks stay on sheets). */
+async function retireBlankRollWalkIns(schoolId: string) {
+  const rows = await studentRepository.listActiveBlankRollStudents(schoolId);
+  const ids = rows.filter((row) => isBlankRoll(row.rollNo)).map((row) => row.id);
+  if (ids.length === 0) return;
+  await studentRepository.setStudentsStatus(ids, StudentStatus.INACTIVE);
+  notifyContentChanged({ kind: "students", schoolId });
+}
 
 async function assertResultsPublic() {
   const { resultsPublic } = await settingsService.getAppSettings();
@@ -637,9 +649,17 @@ export async function saveManualResultSheet(input: ManualResultSheetInput) {
   const columns = forceSubjectPaperMaxes(input.columns);
   const filled = input.rows.filter((row) => row.some((cell) => cell !== null && cell !== ""));
   assertWithinMax(columns, filled);
+  // Drop blank-roll roster clones from older name-only saves (marks stay on this sheet as walk-ins).
+  await retireBlankRollWalkIns(meta.schoolId);
   // Keep each program’s sheet to that program’s students (two sections / two programs → two sets).
   const roster = (await studentRepository.listSchoolRoster(meta.schoolId)).filter(
     (student) => !meta.programCode || student.program.code === meta.programCode,
+  );
+  const peers = await peerTotalsFor(
+    meta.testNumber,
+    input.classLevel,
+    meta.schoolId,
+    resultSet?.id ?? null,
   );
   const rows = projectSheetOntoRoster(
     columns,
@@ -651,6 +671,7 @@ export async function saveManualResultSheet(input: ManualResultSheetInput) {
       sectionName: student.section?.name ?? null,
     })),
     input.classLevel,
+    peers,
   );
   const caption = sheet?.caption.length
     ? sheet.caption
@@ -687,6 +708,8 @@ export async function recordOmrResult(entry: OmrResultEntry) {
   // Blank roll is shared across many students — never treat it as a roster lookup key.
   const entryRoll = foldRoll(entry.rollNo);
   const foldedName = foldName(entry.name);
+  // Older name-only OMR saves enrolled blank-roll students — pull them off the roster.
+  await retireBlankRollWalkIns(entry.schoolId);
   const programRoster = (await studentRepository.listSchoolRoster(entry.schoolId)).filter(
     (student) =>
       student.classLevel === entry.classLevel &&
@@ -1265,12 +1288,19 @@ function projectSheetOntoRoster(
     byRoll.set(roll, row);
   }
 
-  // One roster seat per registration (imports without a unique constraint can duplicate).
+  // One roster seat per registration; blank-roll seats dedupe by name (imports allow shared "").
   const seenRosterRolls = new Set<string>();
+  const seenBlankRosterNames = new Set<string>();
   const classRoster = roster.filter((student) => {
     if (student.classLevel !== classLevel) return false;
     const roll = foldRoll(student.rollNo);
-    if (!roll) return true;
+    if (!roll) {
+      const name = foldName(student.name);
+      if (!name) return false;
+      if (seenBlankRosterNames.has(name)) return false;
+      seenBlankRosterNames.add(name);
+      return true;
+    }
     if (seenRosterRolls.has(roll)) return false;
     seenRosterRolls.add(roll);
     return true;
@@ -1305,20 +1335,23 @@ function projectSheetOntoRoster(
       if (text && !classCellMatches(text, classLevel)) return;
     }
     const name = nameCol >= 0 ? foldName(saved[nameCol]) : "";
-    const savedRoll = rollCol >= 0 ? foldRoll(saved[rollCol]) : "";
     const matches = name ? rosterNameIndexes.get(name) : undefined;
-    // Wrong-reg rows with a unique roster name can merge onto an empty seat.
-    // Blank-reg rows stay walk-ins on this test sheet only (Assign later).
-    if (savedRoll && matches?.length === 1) {
+    // Unique roster name: put marks on that seat (this test only). Never keep a
+    // second same-name walk-in beside a roster row that already has marks.
+    if (matches?.length === 1) {
       const target = rosterRows[matches[0]!]!;
       if (rowHasMarkCells(saved, roles) && !rowHasMarkCells(target, roles)) {
         absorbMarks(target, saved, roles);
         return;
       }
+      if (rowHasMarkCells(target, roles)) return;
+      // Empty roster seat + markless ghost — drop.
+      if (!rowHasMarkCells(saved, roles)) return;
     }
     const copy = columns.map((_, index) => saved[index] ?? null);
+    // True walk-in (name not on roster, or ambiguous names) — this test’s sheet only.
     if (!name) {
-      walkInRows.push(copy);
+      if (rowHasMarkCells(copy, roles)) walkInRows.push(copy);
       return;
     }
     // Several wrong regs / blank retries for the same printed name → keep one walk-in.
@@ -1374,7 +1407,8 @@ export async function getResultSheet(params: ResultSheetParams, actor?: ContentA
   const ranges = resultSet ? await paperRangesForTest(resultSet.testId) : [];
 
   const { rows, columns, updatedAt, caption, ...rest } = sheet;
-  let sheetColumns = columns as string[];
+  // Legacy "Overall Rank" → "Class Rank" before remap so marks/ranks keep their columns.
+  let sheetColumns = normalizeRankHeaders(columns as string[]);
   let sheetRows = rows.map(({ values }) => values as CellValue[]);
   // Align published/school/teacher views with the evaluated OMR pattern (300 vs 400).
   if (resultSet) {
@@ -1414,6 +1448,8 @@ export async function getResultSheet(params: ResultSheetParams, actor?: ContentA
   const schoolId = resultSet?.school.id;
   if (schoolId) {
     const programCode = resultSet?.programCode;
+    // One-shot heal: blank-roll walk-ins must not sit on the roster (every test).
+    await retireBlankRollWalkIns(schoolId);
     // Class/program-scoped — full-school roster on every GET made large enter sheets lag.
     const roster = await studentRepository.listSchoolRoster(schoolId, {
       classLevel: params.classLevel,

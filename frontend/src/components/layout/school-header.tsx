@@ -4,7 +4,10 @@ import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 import { Logo } from "@/components/shared/logo";
 import { PortalHeaderCrumbs } from "@/components/layout/portal-header-crumbs";
-import { usePortalNavCrumbs } from "@/components/layout/use-portal-nav-crumbs";
+import {
+  isHomeOnlyTrail,
+  usePortalNavCrumbs,
+} from "@/components/layout/use-portal-nav-crumbs";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { SchoolSwitcher } from "@/features/head-office-portal/school-switcher";
 import { getSchoolBreadcrumbs } from "@/features/school-portal/navigation";
@@ -19,7 +22,7 @@ export function SchoolHeader({
 }) {
   const crumbs = usePortalNavCrumbs(getSchoolBreadcrumbs(usePathname()));
   const { isMobile } = useSidebar();
-  const dashboardOnly = crumbs.length <= 1;
+  const dashboardOnly = isHomeOnlyTrail(crumbs);
   const fromHeadOffice = Boolean(headOfficeSchools?.length);
 
   if (!isMobile && dashboardOnly && !fromHeadOffice) return null;

@@ -14,7 +14,8 @@ function rosterHref(student: {
     class: String(student.classLevel),
   });
   const section = student.sectionName?.trim();
-  if (section) params.set("section", section.toUpperCase());
+  // Match Students drive section folders (display form, e.g. A).
+  if (section) params.set("section", section.replace(/\s+/g, "").toUpperCase());
   return `/admin/schools/students?${params}`;
 }
 

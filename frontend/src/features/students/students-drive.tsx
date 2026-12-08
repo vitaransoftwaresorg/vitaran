@@ -162,6 +162,7 @@ export function StudentsDrive({
     if (!setDrivePath) return;
     if (schoolId && school) {
       // Stay inside Students drive — never jump into Schools profile crumbs.
+      // Do not clear on unmount: opening a student profile must keep School → Class → Section.
       const crumbs: DriveCrumb[] = [{ label: school.name, href: schoolHref(school.id) }];
       if (classLevel != null) {
         crumbs.push({
@@ -176,7 +177,7 @@ export function StudentsDrive({
         }
       }
       setDrivePath(crumbs);
-      return () => setDrivePath([]);
+      return;
     }
     setDrivePath([]);
   }, [school, schoolId, classLevel, section, setDrivePath]);

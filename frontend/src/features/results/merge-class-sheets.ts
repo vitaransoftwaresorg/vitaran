@@ -1,4 +1,5 @@
 import type { ResultCell, ResultSet, ResultSheet } from "@/types/result";
+import { foldName, foldRoll, isBlankRoll } from "./result-columns";
 
 /** Result sets for the same school + test that include this class (any program). */
 export function resultSetsForClass(
@@ -14,23 +15,12 @@ export function resultSetsForClass(
   );
 }
 
-
-function foldRoll(value: unknown) {
-  return String(value ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, "");
-}
-
-function foldName(value: unknown) {
-  return String(value ?? "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ");
-}
-
 function colIndex(columns: string[], match: (label: string) => boolean) {
   return columns.findIndex((label) => match(label.trim().toLowerCase()));
+}
+
+function hasMarks(row: ResultCell[]) {
+  return row.some((cell) => typeof cell === "number" && Number.isFinite(cell));
 }
 
 /** Merge several program sheets for the same class into one table (all sections). */
@@ -69,11 +59,21 @@ export function mergeClassSheets(sheets: ResultSheet[]): ResultSheet | null {
               const index = sheet.columns.indexOf(label);
               return index >= 0 ? (row[index] ?? null) : null;
             });
-      const roll = foldRoll(aligned[sheetRoll >= 0 ? rollCol : sheetRoll] ?? row[sheetRoll] ?? "");
-      const name = foldName(aligned[nameCol >= 0 ? nameCol : sheetName] ?? row[sheetName] ?? "");
+      const rawRoll = aligned[rollCol >= 0 ? rollCol : sheetRoll] ?? row[sheetRoll] ?? "";
+      const roll = isBlankRoll(rawRoll as never) ? "" : foldRoll(rawRoll as never);
+      const name = foldName(
+        (aligned[nameCol >= 0 ? nameCol : sheetName] ?? row[sheetName] ?? "") as never,
+      );
+      // Blank reg collapses by name so the same walk-in isn’t listed twice across programs.
       const key = roll || (name ? `name:${name}` : `row:${order.length}`);
-      if (!byKey.has(key)) order.push(key);
-      byKey.set(key, aligned);
+      const prior = byKey.get(key);
+      if (!prior) {
+        order.push(key);
+        byKey.set(key, aligned);
+        continue;
+      }
+      // Prefer the row that already has marks when merging duplicates.
+      if (hasMarks(aligned) && !hasMarks(prior)) byKey.set(key, aligned);
     }
   }
 

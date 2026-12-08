@@ -77,6 +77,7 @@ export function DrivePathProvider({ children }: { children: ReactNode }) {
       pathname.includes("/answer-keys") ||
       pathname.includes("/school-keys") ||
       pathname.includes("/results") ||
+      pathname.includes("/subject-reports") ||
       pathname.includes("/students") ||
       pathname.includes("/teachers") ||
       pathname.includes("/schools/") ||

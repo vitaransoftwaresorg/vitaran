@@ -321,17 +321,19 @@ export function withRankColumns(
   }
 
   const nextRoles = next.map(columnRole);
+  if (!nextRoles.includes("total")) {
+    return { columns: next, rows: padded };
+  }
   const suffix = [
     ...(nextRoles.includes("sectionRank") ? [] : ["Section Rank"]),
     ...(nextRoles.includes("classRank") ? [] : ["Class Rank"]),
     ...(nextRoles.includes("overallRank") ? [] : ["Overall Rank"]),
   ];
-  if (suffix.length === 0 || !nextRoles.includes("total")) {
-    return { columns: next, rows: padded };
+  // Always re-rank (including peer class / overall totals) even when columns already exist.
+  if (suffix.length > 0) {
+    next = [...next, ...suffix];
+    padded = padded.map((row) => [...row, ...suffix.map(() => null)]);
   }
-
-  next = [...next, ...suffix];
-  padded = padded.map((row) => [...row, ...suffix.map(() => null)]);
   return { columns: next, rows: rankRows(next, padded, classLevel, peers) };
 }
 

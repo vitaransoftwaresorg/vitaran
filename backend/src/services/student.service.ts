@@ -332,7 +332,10 @@ export async function createStudent(schoolId: string, input: CreateStudentInput)
   return toStudentDetailDto(student);
 }
 
-/** OMR walk-in: enroll like Add student (program/class from the answer key). */
+/**
+ * Name-only / walk-in results stay on that test’s sheet — never enroll a roster student.
+ * Kept for callers that still pass a real 7-digit roll when adding someone new via Students.
+ */
 export async function createWalkInFromOmr(input: {
   schoolId: string;
   name: string;
@@ -341,6 +344,15 @@ export async function createWalkInFromOmr(input: {
   classLevel: number;
   sectionId?: string | null;
 }) {
+  const rollNo = normalizeRollNo(input.rollNo);
+  // Blank name-saves must not land on the school roster (they would appear on every test).
+  if (isSharedBlankRoll(rollNo)) {
+    throw new AppError(
+      422,
+      "Name-only results are saved on that test only — add a registration number to enroll the student.",
+    );
+  }
+
   const program = await programRepository.findProgramByCode(input.programCode);
   if (!program) {
     throw new AppError(422, `No learning program for code ${input.programCode}.`);
@@ -355,13 +367,26 @@ export async function createWalkInFromOmr(input: {
 
   return createStudent(input.schoolId, {
     name: input.name,
-    rollNo: normalizeRollNo(input.rollNo),
+    rollNo,
     parentName: null,
     programId: program.id,
     classLevel: input.classLevel,
     sectionId,
     status: StudentStatus.ACTIVE,
   });
+}
+
+/**
+ * Soft-remove blank-roll “students” created by older name-only OMR saves so they
+ * no longer appear on every class test. Marks stay on each test’s result sheet as walk-ins.
+ */
+export async function retireBlankRollWalkInStudents(schoolId: string) {
+  const rows = await studentRepository.listActiveBlankRollStudents(schoolId);
+  const ids = rows.filter((row) => isSharedBlankRoll(row.rollNo)).map((row) => row.id);
+  if (ids.length === 0) return 0;
+  await studentRepository.setStudentsStatus(ids, StudentStatus.INACTIVE);
+  notifyContentChanged({ kind: KIND, schoolId });
+  return ids.length;
 }
 
 /** Prefer key section, then A, then the only section, else whole-class (null). */
@@ -808,6 +833,7 @@ export async function getStudentReportCardPdf(
           percentage: test.percentage,
           classRank: test.classRank,
           sectionRank: test.sectionRank,
+          overallRank: test.overallRank,
         })),
       },
       logos,

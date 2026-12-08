@@ -45,6 +45,8 @@ export type RankCardData = {
   percentage: number | null;
   classRank: number | null;
   sectionRank: number | null;
+  /** Rank across all schools for this test + class. */
+  overallRank?: number | null;
 };
 
 export type RankCardLogos = { vitaran: Buffer | null; school: Buffer | null };
@@ -58,6 +60,7 @@ export type YearReportTest = {
   percentage: number | null;
   classRank: number | null;
   sectionRank: number | null;
+  overallRank?: number | null;
 };
 
 export type YearReportCardData = {
@@ -499,7 +502,9 @@ function buildCardSvg(data: RankCardData, schoolBadge: boolean, titleFont: Font 
     parts.push(text(x + 18, heroY + 202, value, 25, { color: INK, weight: 800 }));
   });
 
-  const medal = data.classRank != null ? MEDALS[Math.round(data.classRank)] : undefined;
+  // Medal highlights overall (all schools); fall back to class rank when overall is absent.
+  const medalRank = data.overallRank ?? data.classRank;
+  const medal = medalRank != null ? MEDALS[Math.round(medalRank)] : undefined;
   if (medal) {
     const mx = W - 220;
     const my = heroY + 112;
@@ -509,11 +514,18 @@ function buildCardSvg(data: RankCardData, schoolBadge: boolean, titleFont: Font 
     parts.push(`<circle cx="${mx}" cy="${my}" r="104" fill="${medal.face}" stroke="${medal.rim}" stroke-width="3"/>`);
     parts.push(`<circle cx="${mx}" cy="${my}" r="88" fill="none" stroke="#ffffff" stroke-opacity="0.85" stroke-width="2.5" stroke-dasharray="3 7"/>`);
     parts.push(`<circle cx="${mx}" cy="${my}" r="76" fill="#ffffff" fill-opacity="0.18"/>`);
-    parts.push(text(mx, my - 34, "CLASS RANK", 16, { color: medal.label, weight: 800, anchor: "middle", spacing: 3 }));
-    parts.push(rankText(mx - 6, my + 46, data.classRank, 76, { color: medal.ink }));
+    parts.push(
+      text(mx, my - 34, data.overallRank != null ? "OVERALL RANK" : "CLASS RANK", 16, {
+        color: medal.label,
+        weight: 800,
+        anchor: "middle",
+        spacing: 3,
+      }),
+    );
+    parts.push(rankText(mx - 6, my + 46, medalRank, 76, { color: medal.ink }));
   }
 
-  // Stat cards.
+  // Stat cards: total · % · section · class (overall is on the medal).
   const statY = 664;
   const statH = 196;
   const gap = 22;

@@ -3,10 +3,11 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useTransition } from "react";
+import { useCallback, useEffect, useTransition } from "react";
 import { BookOpen, Contact, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useRegisterInPageBack } from "@/components/layout/in-page-back";
+import { useSetDrivePathCrumbs } from "@/components/layout/drive-path-context";
 import { cn } from "@/lib/utils";
 import { classWithSectionLabel, displaySectionName } from "@/features/schools/section-label";
 import { capitalizeWords } from "@/features/schools/schema";
@@ -107,6 +108,7 @@ export function StudentDetailView({
 }: StudentDetailViewProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const setDrivePath = useSetDrivePathCrumbs();
   const canEdit = Boolean(onEdit || editHref);
   const canDelete = Boolean(onDeleted || adminFlat || afterDeleteHref);
   const actionsVisible = showActions ?? (canEdit || canDelete);
@@ -119,6 +121,53 @@ export function StudentDetailView({
         ...subjectsForClassLevel(student.classLevel),
       ]),
     ];
+
+  // Keep Students folder crumbs in the top nav (School → Class → Section) on profile pages.
+  useEffect(() => {
+    if (!setDrivePath) return;
+    const section = displaySectionName(student.sectionName);
+    if (portal === "admin") {
+      const schoolHref = `/admin/schools/students?school=${encodeURIComponent(student.schoolId)}`;
+      const crumbs = [
+        { label: student.school?.name ?? student.schoolName, href: schoolHref },
+        {
+          label: `Class ${student.classLevel}`,
+          href: `${schoolHref}&class=${student.classLevel}`,
+        },
+      ];
+      if (section) {
+        crumbs.push({
+          label: `Section ${section}`,
+          href: `${schoolHref}&class=${student.classLevel}&section=${encodeURIComponent(section)}`,
+        });
+      }
+      setDrivePath(crumbs);
+      return;
+    }
+    if (portal === "school") {
+      const classOnly = `/school/students?class=${student.classLevel}`;
+      const crumbs = [{ label: `Class ${student.classLevel}`, href: classOnly }];
+      if (section) {
+        crumbs.push({
+          label: `Section ${section}`,
+          href: `${classOnly}&section=${encodeURIComponent(section)}`,
+        });
+      }
+      setDrivePath(crumbs);
+      return;
+    }
+    if (portal === "teacher") {
+      const classOnly = `/teacher/students?class=${student.classLevel}`;
+      const crumbs = [{ label: `Class ${student.classLevel}`, href: classOnly }];
+      if (section) {
+        crumbs.push({
+          label: `Section ${section}`,
+          href: `${classOnly}&section=${encodeURIComponent(section)}`,
+        });
+      }
+      setDrivePath(crumbs);
+    }
+  }, [setDrivePath, portal, student]);
 
   return (
     <div className="space-y-3">

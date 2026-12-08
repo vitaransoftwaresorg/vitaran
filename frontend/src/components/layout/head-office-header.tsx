@@ -4,7 +4,10 @@ import { usePathname } from "next/navigation";
 import { Menu } from "lucide-react";
 import { Logo } from "@/components/shared/logo";
 import { PortalHeaderCrumbs } from "@/components/layout/portal-header-crumbs";
-import { usePortalNavCrumbs } from "@/components/layout/use-portal-nav-crumbs";
+import {
+  isHomeOnlyTrail,
+  usePortalNavCrumbs,
+} from "@/components/layout/use-portal-nav-crumbs";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import {
   getHeadOfficeBreadcrumbs,
@@ -28,7 +31,7 @@ export function HeadOfficeHeader({
     : getHeadOfficeBreadcrumbs(pathname);
   const crumbs = usePortalNavCrumbs(routeCrumbs);
   const { isMobile } = useSidebar();
-  const showCrumbs = crumbs.length > 1;
+  const showCrumbs = !isHomeOnlyTrail(crumbs);
   const currentSchoolId =
     (inWorkspace ? selectedSchoolId : null) ??
     schoolIdFromHeadOfficePath(pathname) ??

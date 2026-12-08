@@ -98,4 +98,5 @@ export type StudentTestResult = {
   percentage: number | null;
   classRank: number | null;
   sectionRank: number | null;
+  overallRank?: number | null;
 };

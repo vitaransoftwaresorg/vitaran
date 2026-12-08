@@ -671,6 +671,42 @@ async function resolveWalkInKey(
   return withPlatformMerge(visible[0]!);
 }
 
+/** Section label for a sheet-only walk-in (never creates a roster student). */
+async function walkInSectionLabel(
+  schoolId: string,
+  programCode: string,
+  classLevel: number,
+  preferredSectionId?: string | null,
+) {
+  if (preferredSectionId) {
+    const section = await sectionRepository.findSectionById(preferredSectionId);
+    if (
+      section &&
+      section.schoolId === schoolId &&
+      section.classLevel === classLevel
+    ) {
+      return displaySectionName(section.name);
+    }
+  }
+  const program = await programRepository.findProgramByCode(programCode);
+  if (!program) return displaySectionName(null);
+  const sections = (await sectionRepository.listSectionsBySchool(schoolId)).filter(
+    (row) => row.programId === program.id && row.classLevel === classLevel,
+  );
+  if (sections.length === 0) return displaySectionName(null);
+  const namedA = sections.find((row) => row.name.trim().toUpperCase() === "A");
+  if (namedA) return displaySectionName(namedA.name);
+  if (sections.length === 1) return displaySectionName(sections[0]!.name);
+  return displaySectionName(
+    [...sections].sort((a, b) => a.name.localeCompare(b.name))[0]!.name,
+  );
+}
+
+async function walkInProgramLabel(programCode: string, fallback: string) {
+  const program = await programRepository.findProgramByCode(programCode);
+  return program?.name || fallback;
+}
+
 async function loadScanSchool(id: string): Promise<ScanSchool> {
   const school = await schoolRepository.findSchoolById(id);
   if (!school) throw new AppError(404, "School not found");
@@ -1567,7 +1603,7 @@ export async function previewScan(
   type Enrolled = Awaited<ReturnType<typeof resolveStudent>>;
   let enrolled: Enrolled | null = null;
   let identityError: AppError | null = null;
-  // Empty reg + name → always create a new shared-blank student (do not match existing).
+  // Empty reg + name → sheet-only walk-in for this test (never enroll on the roster).
   const forceWalkIn = blankWalkIn;
   if (!forceWalkIn) {
     try {
@@ -1579,7 +1615,7 @@ export async function previewScan(
       );
     } catch (error) {
       if (isNoStudentError(error) && walkInName) {
-        // Continue into walk-in enrollment below.
+        // Continue into sheet-only walk-in below (do not create a roster student).
       } else if (error instanceof AppError) {
         identityError = error;
       } else {
@@ -1710,39 +1746,19 @@ export async function previewScan(
     const walkInClass = walkInClassHint ?? majority.classLevel ?? key.classLevel;
     const walkInProgram =
       walkInProgramHint ?? majority.programCode ?? key.programCode;
-    // Section: examiner pick, else A (resolveWalkInSectionId). No sections → no dropdown / whole-class A.
-    const createdDto = await studentService.createWalkInFromOmr({
-      schoolId: school.id,
-      name: walkInName,
-      rollNo: walkInRoll,
-      programCode: walkInProgram,
-      classLevel: walkInClass,
-      sectionId: walkInSectionId ?? null,
-    });
-    // Load by id — blank roll is shared, so roll lookup is ambiguous.
-    const created = await studentRepository.findStudentById(createdDto.id);
-    if (!created || created.status !== "ACTIVE") {
-      throw new AppError(500, "Student was added but could not be loaded for this OMR.");
-    }
-    enrolled = created;
-    ({ key } = await resolveKey(
-      school,
-      [testId],
-      {
-        name: created.name,
-        rollNo: created.rollNo,
-        classLevel: created.classLevel,
-        programCode: created.program?.code ?? null,
-        sectionId: created.sectionId ?? created.section?.id ?? null,
-      },
-      keyOptions,
-    ));
-    identityRoll = created.rollNo;
-    identityName = created.name || walkInName;
-    identityClass = created.classLevel;
-    identitySection = displaySectionName(created.section?.name);
-    identityProgram = created.program?.name || programNameOf(context, key);
-    studentId = created.id;
+    // Sheet-only for this test — do not create a roster student (would show on every test).
+    identityRoll = walkInRoll;
+    identityName = walkInName;
+    identityClass = walkInClass;
+    identitySection = await walkInSectionLabel(
+      school.id,
+      walkInProgram,
+      walkInClass,
+      walkInSectionId ?? null,
+    );
+    identityProgram = await walkInProgramLabel(walkInProgram, programNameOf(context, key));
+    studentId = null;
+    enrolled = null;
   } else if (identityError) {
     // Score now with the test-ID key; bind registration later without re-reading bubbles.
     const evalKey = await resolveWalkInKey(school, testId, keyOptions);
@@ -1990,26 +2006,14 @@ export async function bindPendingIdentity(
   }
 
   type Enrolled = Awaited<ReturnType<typeof resolveStudent>>;
-  let enrolled: Enrolled;
+  let enrolled: Enrolled | null = null;
+  let walkInClass = walkInClassHint;
+  let walkInProgram = walkInProgramHint;
 
   if (blankWalkIn) {
     const majority = majorityPlacementFromPending(context);
-    const walkInClass = walkInClassHint ?? majority.classLevel ?? row.key.classLevel;
-    const walkInProgram =
-      walkInProgramHint ?? majority.programCode ?? row.key.programCode;
-    const createdDto = await studentService.createWalkInFromOmr({
-      schoolId: row.school.id,
-      name: walkInName,
-      rollNo: "",
-      programCode: walkInProgram,
-      classLevel: walkInClass,
-      sectionId: walkInSectionId ?? null,
-    });
-    const created = await studentRepository.findStudentById(createdDto.id);
-    if (!created || created.status !== "ACTIVE") {
-      throw new AppError(500, "Student was added but could not be loaded for this OMR.");
-    }
-    enrolled = created;
+    walkInClass = walkInClassHint ?? majority.classLevel ?? row.key.classLevel;
+    walkInProgram = walkInProgramHint ?? majority.programCode ?? row.key.programCode;
   } else {
     if (!/^\d{7}$/.test(typedRoll)) {
       throw new AppError(422, "Enter the 7-digit registration number, or leave it empty with a name");
@@ -2019,26 +2023,12 @@ export async function bindPendingIdentity(
     } catch (error) {
       if (!isNoStudentError(error) || walkInName.length < 2) throw error;
       const majority = majorityPlacementFromPending(context);
-      const walkInClass = walkInClassHint ?? majority.classLevel ?? row.key.classLevel;
-      const walkInProgram =
-        walkInProgramHint ?? majority.programCode ?? row.key.programCode;
-      const createdDto = await studentService.createWalkInFromOmr({
-        schoolId: row.school.id,
-        name: walkInName,
-        rollNo: typedRoll,
-        programCode: walkInProgram,
-        classLevel: walkInClass,
-        sectionId: walkInSectionId ?? null,
-      });
-      const created = await studentRepository.findStudentById(createdDto.id);
-      if (!created || created.status !== "ACTIVE") {
-        throw new AppError(500, "Student was added but could not be loaded for this OMR.");
-      }
-      enrolled = created;
+      walkInClass = walkInClassHint ?? majority.classLevel ?? row.key.classLevel;
+      walkInProgram = walkInProgramHint ?? majority.programCode ?? row.key.programCode;
     }
   }
 
-  if (enrolled.schoolId !== row.school.id) {
+  if (enrolled && enrolled.schoolId !== row.school.id) {
     row.school = {
       id: enrolled.school.id,
       name: enrolled.school.name,
@@ -2050,18 +2040,25 @@ export async function bindPendingIdentity(
     schoolKeyId: row.key.schoolId ? row.key.id : undefined,
     forcePlatform: row.context.kind === "admin" && !row.key.schoolId,
   };
-  const { key } = await resolveKey(
-    row.school,
-    [row.identity.testId],
-    {
-      name: enrolled.name,
-      rollNo: enrolled.rollNo,
-      classLevel: enrolled.classLevel,
-      programCode: enrolled.program?.code ?? null,
-      sectionId: enrolled.sectionId ?? enrolled.section?.id ?? null,
-    },
-    pendingKeyOptions,
-  );
+
+  let key: ScanKey;
+  if (enrolled) {
+    ({ key } = await resolveKey(
+      row.school,
+      [row.identity.testId],
+      {
+        name: enrolled.name,
+        rollNo: enrolled.rollNo,
+        classLevel: enrolled.classLevel,
+        programCode: enrolled.program?.code ?? null,
+        sectionId: enrolled.sectionId ?? enrolled.section?.id ?? null,
+      },
+      pendingKeyOptions,
+    ));
+  } else {
+    key = await resolveWalkInKey(row.school, row.identity.testId, pendingKeyOptions);
+  }
+
   // Keep the scan/PDF exam pattern after correcting registration.
   const nextPattern = row.examPattern;
   const keyChanged = key.id !== row.key.id;
@@ -2080,15 +2077,35 @@ export async function bindPendingIdentity(
     row.flags = sheetFlags(row.score, readFlags);
     row.key = { ...row.key, ...key };
   }
-  row.identity = {
-    ...row.identity,
-    rollNo: enrolled.rollNo,
-    studentName: enrolled.name || walkInName || row.identity.studentName,
-    classLevel: enrolled.classLevel,
-    sectionName: displaySectionName(enrolled.section?.name),
-    programName: enrolled.program?.name || row.identity.programName,
-  };
-  row.studentId = enrolled.schoolId === row.school.id ? enrolled.id : null;
+
+  if (enrolled) {
+    row.identity = {
+      ...row.identity,
+      rollNo: enrolled.rollNo,
+      studentName: enrolled.name || walkInName || row.identity.studentName,
+      classLevel: enrolled.classLevel,
+      sectionName: displaySectionName(enrolled.section?.name),
+      programName: enrolled.program?.name || row.identity.programName,
+    };
+    row.studentId = enrolled.schoolId === row.school.id ? enrolled.id : null;
+  } else {
+    const classLevel = walkInClass ?? row.key.classLevel;
+    const programCode = walkInProgram ?? row.key.programCode;
+    row.identity = {
+      ...row.identity,
+      rollNo: blankWalkIn ? "" : typedRoll,
+      studentName: walkInName || row.identity.studentName,
+      classLevel,
+      sectionName: await walkInSectionLabel(
+        row.school.id,
+        programCode,
+        classLevel,
+        walkInSectionId ?? null,
+      ),
+      programName: await walkInProgramLabel(programCode, row.identity.programName),
+    };
+    row.studentId = null;
+  }
   row.needsIdentity = false;
   touchPending(previewId, row);
   return { previewId, scan: unsavedDto(previewId, row, false) };

@@ -124,6 +124,7 @@ export function SubjectReportsDrive({
 
   useEffect(() => {
     if (!setDrivePath) return;
+    // Keep School → Class in the top nav on the report view (do not clear on unmount).
     const crumbs: DriveCrumb[] = [];
     if (includeSchoolParam && schoolId && label) {
       crumbs.push({ label, href: href({ school: schoolId }) });
@@ -135,7 +136,6 @@ export function SubjectReportsDrive({
       });
     }
     setDrivePath(crumbs);
-    return () => setDrivePath([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [schoolId, label, classLevel, setDrivePath, basePath, includeSchoolParam]);
 

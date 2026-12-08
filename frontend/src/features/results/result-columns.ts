@@ -101,16 +101,19 @@ export function ensureRankColumns(
   let next = [...withSerial.columns];
   let padded = withSerial.rows.map((row) => next.map((_, index) => row[index] ?? null));
   const roles = next.map(columnRole);
+  if (!roles.includes("total")) {
+    return { columns: next, rows: computeRows(next, padded, classLevel, peers) };
+  }
   const suffix = [
     ...(roles.includes("sectionRank") ? [] : ["Section Rank"]),
     ...(roles.includes("classRank") ? [] : ["Class Rank"]),
     ...(roles.includes("overallRank") ? [] : ["Overall Rank"]),
   ];
-  if (suffix.length === 0 || !roles.includes("total")) {
-    return { columns: next, rows: computeRows(next, padded, classLevel, peers) };
+  // Always re-rank (including peer totals) even when columns already exist.
+  if (suffix.length > 0) {
+    next = [...next, ...suffix];
+    padded = padded.map((row) => [...row, ...suffix.map(() => null)]);
   }
-  next = [...next, ...suffix];
-  padded = padded.map((row) => [...row, ...suffix.map(() => null)]);
   return { columns: next, rows: computeRows(next, padded, classLevel, peers) };
 }
 

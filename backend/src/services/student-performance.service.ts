@@ -1,12 +1,15 @@
 import { prisma } from "../config/database.js";
 import * as programRepository from "../repositories/program.repository.js";
+import * as resultRepository from "../repositories/result.repository.js";
 import type { CellValue } from "../utils/excel.js";
 import {
   columnRole,
   foldRoll,
   maxFromLabel,
   numberCell,
+  type RankPeerTotals,
   recomputeSheet,
+  sheetTotals,
   subjectCodeFromHeader,
   withRankColumns,
 } from "../utils/result-columns.js";
@@ -32,6 +35,7 @@ export type StudentTestResult = {
   percentage: number | null;
   classRank: number | null;
   sectionRank: number | null;
+  overallRank: number | null;
 };
 
 /** Prefer MATHEMATICS over MATHS so report menus and sheet headers match. */
@@ -86,21 +90,46 @@ export async function schoolTestResultsIndex(
     return programNames.get(code)!;
   };
 
+  // Peer totals once per test×class so class / overall ranks match the results table.
+  const peerCache = new Map<string, RankPeerTotals>();
+  const peersFor = async (testNumber: number, classLevel: number, excludeSetId: string) => {
+    const key = `${testNumber}:${classLevel}:${excludeSetId}`;
+    const cached = peerCache.get(key);
+    if (cached) return cached;
+    const sheets = await resultRepository.listSheetsForTestClass(testNumber, classLevel);
+    const otherClassTotals: Array<number | null> = [];
+    const otherOverallTotals: Array<number | null> = [];
+    for (const peer of sheets) {
+      if (peer.resultSet.id === excludeSetId) continue;
+      const totals = sheetTotals(
+        peer.columns as string[],
+        peer.rows.map(({ values }) => values as CellValue[]),
+      );
+      otherOverallTotals.push(...totals);
+      if (peer.resultSet.schoolId === schoolId) otherClassTotals.push(...totals);
+    }
+    const peers = { otherClassTotals, otherOverallTotals };
+    peerCache.set(key, peers);
+    return peers;
+  };
+
   const byRoll = new Map<string, StudentTestResult[]>();
   for (const set of sets) {
     const setProgramName = await programName(set.programCode, set.programName);
     for (const sheet of set.sheets) {
       if (options.publishedOnly && !sheet.published) continue;
+      const peers = await peersFor(set.testNumber, sheet.classLevel, set.id);
       const ranked = withRankColumns(
         Array.isArray(sheet.columns) ? (sheet.columns as string[]) : [],
         sheet.rows.map((row) => (Array.isArray(row.values) ? (row.values as CellValue[]) : [])),
         sheet.classLevel,
+        peers,
       );
       const columns = ranked.columns;
       const roles = columns.map(columnRole);
       const rollCol = roles.indexOf("roll");
       if (rollCol < 0) continue;
-      const rows = recomputeSheet(columns, ranked.rows, sheet.classLevel);
+      const rows = recomputeSheet(columns, ranked.rows, sheet.classLevel, peers);
       const seen = new Set<string>();
       for (const row of rows) {
         const roll = foldRoll(row[rollCol]);
@@ -144,6 +173,7 @@ export async function schoolTestResultsIndex(
           percentage: numberCell(row[at("percentage")]) ?? percentOf(total, totalMax),
           classRank: numberCell(row[at("classRank")]),
           sectionRank: numberCell(row[at("sectionRank")]),
+          overallRank: numberCell(row[at("overallRank")]),
         });
       }
     }

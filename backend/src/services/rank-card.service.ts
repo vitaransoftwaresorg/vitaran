@@ -5,12 +5,15 @@ import type { ResultSheetParams } from "../schemas/result.schema.js";
 import { AppError } from "../utils/app-error.js";
 import { downloadFileName } from "../utils/download-file-name.js";
 import type { CellValue } from "../utils/excel.js";
+import * as resultRepository from "../repositories/result.repository.js";
 import {
   columnRole,
   foldRoll,
   maxFromLabel,
   numberCell,
+  type RankPeerTotals,
   recomputeSheet,
+  sheetTotals,
   SUBJECT_PAPER_MAX,
   subjectColumn,
 } from "../utils/result-columns.js";
@@ -20,6 +23,27 @@ import { loadTitleFont, loadVitaranLogo, rankCardsPdf, renderRankCard, type Rank
 import type { ContentActor } from "./content-access.js";
 import { getResultSet, getResultSheet } from "./result.service.js";
 import type { SchoolAccountDto } from "./school.service.js";
+
+async function peerTotalsForRankCards(
+  testNumber: number,
+  classLevel: number,
+  schoolId: string,
+  excludeResultSetId: string,
+): Promise<RankPeerTotals> {
+  const sheets = await resultRepository.listSheetsForTestClass(testNumber, classLevel);
+  const otherClassTotals: Array<number | null> = [];
+  const otherOverallTotals: Array<number | null> = [];
+  for (const sheet of sheets) {
+    if (sheet.resultSet.id === excludeResultSetId) continue;
+    const totals = sheetTotals(
+      sheet.columns as string[],
+      sheet.rows.map(({ values }) => values as CellValue[]),
+    );
+    otherOverallTotals.push(...totals);
+    if (sheet.resultSet.schoolId === schoolId) otherClassTotals.push(...totals);
+  }
+  return { otherClassTotals, otherOverallTotals };
+}
 
 type OmrSubjects = Map<number, { right: number; wrong: number; blank: number }>;
 
@@ -61,8 +85,15 @@ type Viewer = ContentActor | SchoolAccountDto;
 
 async function classCards(params: ResultSheetParams, viewer?: Viewer) {
   const [resultSet, sheet] = await Promise.all([getResultSet(params.id, viewer), getResultSheet(params, viewer)]);
+  const peers = await peerTotalsForRankCards(
+    resultSet.testNumber,
+    params.classLevel,
+    resultSet.school.id,
+    resultSet.id,
+  );
   const columns = sheet.columns;
-  const rows = recomputeSheet(columns, sheet.rows as CellValue[][], params.classLevel);
+  // Recompute with peer totals so class / overall ranks match the results table.
+  const rows = recomputeSheet(columns, sheet.rows as CellValue[][], params.classLevel, peers);
   const roles = columns.map(columnRole);
   const at = (role: NonNullable<ReturnType<typeof columnRole>>) => roles.indexOf(role);
   const subjectCols = roles.flatMap((role, index) => (role === "subject" ? [index] : []));
@@ -138,6 +169,7 @@ async function classCards(params: ResultSheetParams, viewer?: Viewer) {
       percentage,
       classRank: numberCell(row[at("classRank")]),
       sectionRank: numberCell(row[at("sectionRank")]),
+      overallRank: numberCell(row[at("overallRank")]),
     };
   });
   const logos = {
