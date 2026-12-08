@@ -9,12 +9,25 @@ set -euo pipefail
 ROOT="/srv/apps/vitaranlearning"
 # Must live under ROOT — deploy user can write here, not necessarily /srv/apps/.
 STAGE="${ROOT}/.deploy-stage"
-WEB_PORT="${WEB_PORT:-3001}"
-API_PORT="${API_PORT:-8080}"
 
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 # shellcheck disable=SC1091
 . "$NVM_DIR/nvm.sh"
+
+env_get() {
+  local file="$1"
+  local key="$2"
+  local default="${3:-}"
+  local value=""
+  if [ -f "$file" ]; then
+    value="$(grep -E "^${key}=" "$file" | tail -1 | cut -d= -f2- | tr -d '\r' | sed -e 's/^["'\'']//' -e 's/["'\'']$//' || true)"
+  fi
+  if [ -n "$value" ]; then
+    printf '%s' "$value"
+  else
+    printf '%s' "$default"
+  fi
+}
 
 cd "$ROOT"
 
@@ -29,8 +42,17 @@ if [ ! -f frontend/.env.production ] || [ ! -f backend/.env ]; then
   exit 1
 fi
 
+# Never assume 8080 — another app on this VPS may own that port (returns 400).
+API_PORT="${API_PORT:-$(env_get "$ROOT/backend/.env" PORT)}"
+WEB_PORT="${WEB_PORT:-$(env_get "$ROOT/frontend/.env.production" PORT 3001)}"
+if [ -z "$API_PORT" ]; then
+  echo "backend/.env is missing PORT" >&2
+  exit 1
+fi
+
 DEPLOY_ID="$(git rev-parse --short HEAD)"
 echo "Deploying ${DEPLOY_ID} (offline stage build → atomic cutover)"
+echo "Health targets: api=127.0.0.1:${API_PORT}/health web=127.0.0.1:${WEB_PORT}/"
 
 mkdir -p "$STAGE"
 
@@ -100,16 +122,34 @@ rollback_dir() {
 wait_http() {
   local url="$1"
   local label="$2"
-  local i
-  for i in $(seq 1 30); do
-    if curl -fsS -o /dev/null --max-time 2 "$url"; then
-      echo "OK ${label}"
+  local expect_substr="${3:-}"
+  local i code body
+  for i in $(seq 1 45); do
+    body="$(mktemp)"
+    code="$(curl -sS -o "$body" -w '%{http_code}' --max-time 3 "$url" || echo 000)"
+    if [ "$code" = "200" ] && { [ -z "$expect_substr" ] || grep -q "$expect_substr" "$body"; }; then
+      rm -f "$body"
+      echo "OK ${label} (${code})"
       return 0
     fi
+    if [ "$i" -eq 1 ] || [ $((i % 10)) -eq 0 ]; then
+      echo "Waiting on ${label}: HTTP ${code} — $(head -c 180 "$body" | tr '\n' ' ')"
+    fi
+    rm -f "$body"
     sleep 1
   done
   echo "Health check failed: ${label} (${url})" >&2
   return 1
+}
+
+rollback_all() {
+  echo "Rolling back API + web artifacts" >&2
+  rollback_dir "$ROOT/backend/dist" "$ROOT/backend/dist.prev"
+  rollback_dir "$ROOT/backend/node_modules" "$ROOT/backend/node_modules.prev"
+  rollback_dir "$ROOT/frontend/.next" "$ROOT/frontend/.next.prev"
+  rollback_dir "$ROOT/frontend/node_modules" "$ROOT/frontend/node_modules.prev"
+  pm2 startOrReload "$ROOT/ecosystem.config.cjs" --only vitaranlearning-api --update-env
+  pm2 startOrReload "$ROOT/ecosystem.config.cjs" --only vitaranlearning-web --update-env
 }
 
 echo "==> Staging ready artifacts next to live (processes still on old trees)"
@@ -130,19 +170,16 @@ pm2 startOrReload ecosystem.config.cjs --only vitaranlearning-api --update-env
 pm2 startOrReload ecosystem.config.cjs --only vitaranlearning-web --update-env
 pm2 save
 
-if ! wait_http "http://127.0.0.1:${API_PORT}/health" "api"; then
-  echo "API unhealthy — rolling back artifacts" >&2
-  rollback_dir "$ROOT/backend/dist" "$ROOT/backend/dist.prev"
-  rollback_dir "$ROOT/backend/node_modules" "$ROOT/backend/node_modules.prev"
-  pm2 startOrReload ecosystem.config.cjs --only vitaranlearning-api --update-env
+# Confirm our JSON shape so we don't treat another VPS app on a wrong port as healthy.
+if ! wait_http "http://127.0.0.1:${API_PORT}/health" "api" '"backend":"ok"'; then
+  echo "API unhealthy on port ${API_PORT}" >&2
+  rollback_all
   exit 1
 fi
 
 if ! wait_http "http://127.0.0.1:${WEB_PORT}/" "web"; then
-  echo "Web unhealthy — rolling back artifacts" >&2
-  rollback_dir "$ROOT/frontend/.next" "$ROOT/frontend/.next.prev"
-  rollback_dir "$ROOT/frontend/node_modules" "$ROOT/frontend/node_modules.prev"
-  pm2 startOrReload ecosystem.config.cjs --only vitaranlearning-web --update-env
+  echo "Web unhealthy on port ${WEB_PORT}" >&2
+  rollback_all
   exit 1
 fi
 
