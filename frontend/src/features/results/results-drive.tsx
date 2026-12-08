@@ -19,16 +19,20 @@ type ResultsDriveProps = {
   programs: LearningProgram[];
   schools: DriveSchool[];
   path: DrivePath;
-  /** Class slots from answer keys — program fallback when opening Enter. */
+  /** Class slots from answer keys — program/section rows when Test IDs differ. */
   classSlots?: SchoolClassTestSlot[];
   publishAction: (id: string, classLevel: number, published: boolean) => Promise<DeleteResult>;
   deleteAction: (id: string, classLevel: number) => Promise<DeleteResult>;
 };
 
-type ClassEntry = {
+type ClassDriveRow = {
+  key: string;
   classLevel: number;
   program?: string;
   programTitle: string;
+  sectionId?: string | null;
+  sectionName?: string | null;
+  label: string;
 };
 
 function hrefFor(path: DrivePath, schoolType?: DriveSchool["type"]) {
@@ -52,75 +56,135 @@ function findResultSet(resultSets: ResultSet[], path: DrivePath) {
   return matches[0];
 }
 
-function classEntriesForSchool(
+function titleForProgram(
+  code: string | undefined,
+  programs: LearningProgram[],
+  school: DriveSchool | undefined,
+  fallbackName?: string | null,
+) {
+  if (!code) return "Program";
+  return (
+    programLabel(
+      code,
+      fallbackName ?? school?.programLabels?.[code] ?? programs.find((row) => row.code === code)?.name,
+    ) || code
+  );
+}
+
+/**
+ * One drive row per class — unless sections/programs differ for that class.
+ * Different Test IDs / programs → Class 8 · Section A, Class 8 · Section B (or · Program).
+ */
+function classDriveRows(
   school: DriveSchool | undefined,
   resultSets: ResultSet[],
   programs: LearningProgram[],
   testNumber: number,
-): ClassEntry[] {
-  // One folder per class level — not split by program.
-  const byClass = new Map<number, ClassEntry>();
-
-  const prefer = (
-    classLevel: number,
-    program: string | undefined,
-    programTitle: string,
-    hasSheet: boolean,
-  ) => {
-    const existing = byClass.get(classLevel);
-    if (!existing) {
-      byClass.set(classLevel, { classLevel, program, programTitle });
-      return;
-    }
-    // Prefer the program that already has an uploaded sheet for this class.
-    if (hasSheet) {
-      byClass.set(classLevel, { classLevel, program, programTitle });
-    }
-  };
-
+  classSlots: SchoolClassTestSlot[],
+): ClassDriveRow[] {
   const schoolSets = resultSets.filter(
     (item) => item.school.id === school?.id && item.testNumber === testNumber,
   );
+  const offerings = resultOfferingsForSchool(school, programs);
 
-  for (const set of schoolSets) {
-    // Customized schools must not surface result sets tied to a regular catalog program.
-    if (school?.type === "CUSTOMIZED" && isRegularProgramCode(set.program ?? undefined, programs)) {
+  const classLevels = [
+    ...new Set([
+      ...classSlots.filter((slot) => slot.testNumber === testNumber).map((slot) => slot.classLevel),
+      ...schoolSets.flatMap((set) => set.classes.map((row) => row.classLevel)),
+      ...offerings.flatMap((offering) => offering.classLevels),
+    ]),
+  ]
+    .filter((level) => level >= 1 && level <= 12)
+    .sort((a, b) => a - b);
+
+  const rows: ClassDriveRow[] = [];
+
+  for (const classLevel of classLevels) {
+    const slot = classSlots.find(
+      (item) => item.testNumber === testNumber && item.classLevel === classLevel,
+    );
+
+    // Answer keys: different Test IDs (often different section programs) → one row per section.
+    if (slot && slot.rows.length > 1) {
+      for (const row of slot.rows) {
+        const program = row.programCode ?? slot.programCode ?? undefined;
+        if (
+          school?.type === "CUSTOMIZED" &&
+          program &&
+          isRegularProgramCode(program, programs)
+        ) {
+          continue;
+        }
+        const programTitle = titleForProgram(program, programs, school);
+        const sectionLabel = row.sectionName?.trim();
+        rows.push({
+          key: `${classLevel}:${program ?? ""}:${row.sectionId ?? ""}`,
+          classLevel,
+          program,
+          programTitle,
+          sectionId: row.sectionId,
+          sectionName: row.sectionName,
+          label: sectionLabel
+            ? `Class ${classLevel} · Section ${sectionLabel}`
+            : `Class ${classLevel} · ${programTitle}`,
+        });
+      }
       continue;
     }
-    const title = programLabel(
-      set.program ?? "",
-      set.programName ?? programs.find((program) => program.code === set.program)?.name,
-    );
-    for (const sheet of set.classes) {
-      prefer(sheet.classLevel, set.program ?? undefined, title || "Program", true);
-    }
-  }
 
-  const offerings = resultOfferingsForSchool(school, programs);
-  for (const offering of offerings) {
-    const title = programLabel(offering.code, offering.name);
-    for (const classLevel of offering.classLevels) {
-      prefer(classLevel, offering.code, title, false);
+    // Programs with a sheet and/or enrolled at this class.
+    const programsAt = new Map<string, string>();
+    for (const set of schoolSets) {
+      if (!set.classes.some((row) => row.classLevel === classLevel)) continue;
+      if (school?.type === "CUSTOMIZED" && isRegularProgramCode(set.program ?? undefined, programs)) {
+        continue;
+      }
+      const code = set.program ?? undefined;
+      if (!code) continue;
+      programsAt.set(code, titleForProgram(code, programs, school, set.programName));
     }
-  }
-
-  if (byClass.size === 0 && school?.programs?.length) {
-    const codes =
-      school.type === "CUSTOMIZED"
-        ? school.programs.filter((code) => !isRegularProgramCode(code, programs))
-        : school.programs;
-    for (const code of codes) {
-      const catalog = programs.find((program) => program.code === code);
-      const title = programLabel(code, school.programLabels?.[code] ?? catalog?.name);
-      const from = catalog?.classFrom ?? 1;
-      const to = catalog?.classTo ?? 12;
-      for (let classLevel = from; classLevel <= to; classLevel += 1) {
-        prefer(classLevel, code, title, false);
+    for (const offering of offerings) {
+      if (!offering.classLevels.includes(classLevel)) continue;
+      if (school?.type === "CUSTOMIZED" && isRegularProgramCode(offering.code, programs)) continue;
+      if (!programsAt.has(offering.code)) {
+        programsAt.set(offering.code, titleForProgram(offering.code, programs, school, offering.name));
       }
     }
+    const slotProgram = slot?.programCode ?? slot?.rows[0]?.programCode ?? undefined;
+    if (slotProgram && !programsAt.has(slotProgram)) {
+      programsAt.set(slotProgram, titleForProgram(slotProgram, programs, school));
+    }
+
+    if (programsAt.size > 1) {
+      for (const [code, programTitle] of programsAt) {
+        rows.push({
+          key: `${classLevel}:${code}`,
+          classLevel,
+          program: code,
+          programTitle,
+          label: `Class ${classLevel} · ${programTitle}`,
+        });
+      }
+      continue;
+    }
+
+    const only = [...programsAt.entries()][0];
+    const program = only?.[0] ?? slotProgram;
+    const programTitle = only?.[1] ?? titleForProgram(program, programs, school);
+    rows.push({
+      key: String(classLevel),
+      classLevel,
+      program,
+      programTitle,
+      label: `Class ${classLevel}`,
+    });
   }
 
-  return [...byClass.values()].sort((a, b) => a.classLevel - b.classLevel);
+  return rows.sort(
+    (a, b) =>
+      a.classLevel - b.classLevel ||
+      a.label.localeCompare(b.label, undefined, { numeric: true }),
+  );
 }
 
 export function ResultsDrive({
@@ -188,62 +252,44 @@ export function ResultsDrive({
     );
   } else if (inTest && schoolId && path.testNumber !== undefined) {
     const testNumber = path.testNumber;
-    const schoolSets = resultSets.filter(
-      (item) => item.school.id === schoolId && item.testNumber === testNumber,
-    );
-    const classLevels = [
-      ...new Set([
-        ...classEntriesForSchool(currentSchool, resultSets, programs, testNumber).map(
-          (entry) => entry.classLevel,
-        ),
-        ...schoolSets.flatMap((set) => set.classes.map((row) => row.classLevel)),
-      ]),
-    ].sort((a, b) => a - b);
-
-    // One row per class — section Test IDs are shown on enter/view, not as separate nav rows.
-    const classRows: DriveItem[] = classLevels.map((classLevel): DriveItem => {
-      const entry = classEntriesForSchool(
-        currentSchool,
-        resultSets,
-        programs,
-        testNumber,
-      ).find((row) => row.classLevel === classLevel);
-      const slotProgram =
-        classSlots.find(
-          (slot) => slot.testNumber === testNumber && slot.classLevel === classLevel,
-        )?.programCode ?? undefined;
-      const program = entry?.program ?? slotProgram ?? undefined;
+    const classRows = classDriveRows(
+      currentSchool,
+      resultSets,
+      programs,
+      testNumber,
+      classSlots,
+    ).map((row): DriveItem => {
       const entryPath: DrivePath = {
         schoolId,
         testNumber,
-        classLevel,
-        program,
+        classLevel: row.classLevel,
+        program: row.program,
       };
       const resultSet = findResultSet(resultSets, entryPath);
-      const sheet = resultSet?.classes.find((item) => item.classLevel === classLevel);
+      const sheet = resultSet?.classes.find((item) => item.classLevel === row.classLevel);
       const enterHref = resultEnterHref({
         schoolId,
-        program,
+        program: row.program,
         testNumber,
-        classLevel,
+        classLevel: row.classLevel,
+        sectionId: row.sectionId,
       });
-      const rowName = `Class ${classLevel}`;
 
       if (!sheet || !resultSet) {
         return {
-          id: `class:${classLevel}`,
-          name: rowName,
+          id: `empty:${row.key}`,
+          name: row.label,
           kind: "folder",
           href: enterHref,
           detail: "Empty",
         };
       }
 
-      const viewHref = resultSetHref(RESULTS_PATH, resultSet.id, classLevel);
+      const viewHref = resultSetHref(RESULTS_PATH, resultSet.id, row.classLevel);
       const classPublished = sheet.published;
       return {
-        id: `${resultSet.id}:${classLevel}`,
-        name: rowName,
+        id: `${resultSet.id}:${row.key}`,
+        name: row.label,
         kind: "file",
         fileKind: "sheet",
         href: enterHref,
@@ -254,9 +300,9 @@ export function ResultsDrive({
           ? formatDateTime(sheet.updatedAt)
           : undefined,
         published: classPublished,
-        publishLabel: rowName,
-        onPublish: publishAction.bind(null, resultSet.id, classLevel),
-        onDelete: () => deleteAction(resultSet.id, classLevel),
+        publishLabel: row.label,
+        onPublish: publishAction.bind(null, resultSet.id, row.classLevel),
+        onDelete: () => deleteAction(resultSet.id, row.classLevel),
         deleteNoun: "class result",
         actions: [
           { label: "Enter marks", href: enterHref, icon: "edit" },

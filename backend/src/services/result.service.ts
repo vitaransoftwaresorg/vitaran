@@ -1334,12 +1334,19 @@ export async function getResultSheet(params: ResultSheetParams, actor?: ContentA
     parsedRows = byRank(parsedColumns, parsedRows);
   }
 
-  const sectionTestIds =
+  const sectionTestIdsRaw =
     resultSet != null
       ? await answerKeyService
           .sectionTestIdsForClass(resultSet.school.id, resultSet.testNumber, params.classLevel)
           .catch(() => [])
       : [];
+  // Keep header Test IDs aligned with this result set's program (multi-program classes).
+  const sectionTestIds =
+    resultSet?.programCode != null
+      ? sectionTestIdsRaw.filter(
+          (row) => !row.programCode || row.programCode === resultSet.programCode,
+        )
+      : sectionTestIdsRaw;
 
   if (contentActor?.kind === "teacher") {
     const roster = await studentRepository.listSchoolRoster(contentActor.teacher.schoolId);
