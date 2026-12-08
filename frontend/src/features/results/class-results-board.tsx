@@ -190,10 +190,11 @@ function buildRows(
       if (classText && !classCellMatches(classText, classLevel)) return;
     }
     const name = savedName >= 0 ? foldName(savedRow[savedName]) : "";
+    const rowRoll = savedRoll >= 0 ? foldRoll(savedRow[savedRoll]) : "";
     const matches = name ? rosterNameIndexes.get(name) : undefined;
-    // Only auto-bind when that roster seat is still empty — otherwise keep a walk-in
-    // so Assign stays available for blank/wrong-reg saves.
-    if (matches?.length === 1) {
+    // Wrong-reg + unique name may merge onto an empty roster seat.
+    // Blank-reg stays a walk-in on this test only (not every test’s roster list).
+    if (rowRoll && matches?.length === 1) {
       const target = roster[matches[0]!]!;
       const incoming = fromSaved(savedRow);
       if (rowHasMarkCells(incoming, roles) && !rowHasMarkCells(target.cells, roles)) {
@@ -749,6 +750,11 @@ export function ClassResultsBoard({
                   // Blank/wrong-reg saves are not roster profiles — no name/roll hyperlink,
                   // but they must keep Assign so the operator can bind a registration.
                   const needsAssign = isWalkIn || !foldRoll(sourceRoll);
+                  const hasResults = rowHasMarkCells(row.cells, roles);
+                  // Never show OMR on blank result rows — only when marks exist, or a
+                  // blank-scan walk-in waiting to be assigned.
+                  const showOmr =
+                    hasResults || row.key.startsWith("walk-in:blank-scan:");
                   const sourceMatchIndex = isWalkIn
                     ? row.key.startsWith("walk-in:blank:")
                       ? (blankNameMatchIndex.get(row.key) ?? 0)
@@ -831,7 +837,7 @@ export function ClassResultsBoard({
                       />
                     </TableCell>
                     <TableCell className="px-1.5 py-1 text-center">
-                      <OmrCell scan={scanByRowKey.get(row.key)} />
+                      <OmrCell scan={showOmr ? scanByRowKey.get(row.key) : undefined} />
                     </TableCell>
                     {resultSet ? (
                       <TableCell className="px-1.5 py-1 text-center">

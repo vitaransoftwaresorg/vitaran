@@ -12,6 +12,22 @@ function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
+/** Every class this school offers — subject reports must list them all. */
+function enrolledClassLevels(school: Awaited<ReturnType<typeof verifySchoolSession>>) {
+  const levels = new Set<number>();
+  for (const offering of school.schoolPrograms ?? []) {
+    for (const row of offering.classes ?? []) {
+      if (row.classLevel >= 1 && row.classLevel <= 12) levels.add(row.classLevel);
+    }
+    const from = offering.classFrom;
+    const to = offering.classTo;
+    if (from >= 1 && to >= from && to <= 12) {
+      for (let level = from; level <= to; level += 1) levels.add(level);
+    }
+  }
+  return [...levels].sort((a, b) => a - b);
+}
+
 export default async function SchoolSubjectReportsPage({
   searchParams,
 }: {
@@ -25,6 +41,7 @@ export default async function SchoolSubjectReportsPage({
       : undefined;
 
   const school = await verifySchoolSession();
+  const allLevels = enrolledClassLevels(school);
   const organization = await listSchoolClassOrganization();
   const studentsPage =
     classLevel == null
@@ -40,7 +57,7 @@ export default async function SchoolSubjectReportsPage({
         description={
           classLevel != null
             ? `Class ${classLevel} · test percentages and averages`
-            : "All classes in your school"
+            : "Open a class — each folder shows its program name"
         }
         count={report?.rows.length}
       />
@@ -51,6 +68,9 @@ export default async function SchoolSubjectReportsPage({
         classLevel={classLevel}
         organization={organization}
         students={studentsPage?.items ?? []}
+        programOfferings={school.schoolPrograms}
+        ensureClassLevels={allLevels}
+        includeSchoolParam={false}
         report={report}
       />
     </div>

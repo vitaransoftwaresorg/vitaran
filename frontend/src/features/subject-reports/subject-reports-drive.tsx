@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useSetDrivePathCrumbs } from "@/components/layout/drive-path-context";
 import { DriveBrowser, type DriveCrumb, type DriveItem } from "@/features/documents/drive-browser";
 import { programLabel, TYPE_LABELS } from "@/features/schools/constants";
+import type { SchoolProgramOffering } from "@/types/program";
 import type { ClassOrganization } from "@/types/section";
 import type { SchoolOption } from "@/types/school";
 import type { Student } from "@/types/student";
@@ -21,7 +22,16 @@ type SubjectReportsDriveProps = {
   organization?: ClassOrganization | null;
   /** Used to count students in class folders when organization seats are empty. */
   students?: Student[];
+  /** School/teacher offerings — fills program names on the class list. */
+  programOfferings?: SchoolProgramOffering[];
+  /**
+   * Always show these class folders (school = all enrolled levels;
+   * teacher = assigned levels only), even if org/students are empty.
+   */
+  ensureClassLevels?: number[];
   report?: SubjectReport | null;
+  /** When false, folder links omit `school=` (school / teacher portals). */
+  includeSchoolParam?: boolean;
 };
 
 type ClassFolder = {
@@ -33,6 +43,8 @@ type ClassFolder = {
 function classFolders(
   organization: ClassOrganization | null | undefined,
   students: Student[],
+  ensureClassLevels: number[] = [],
+  programOfferings: SchoolProgramOffering[] = [],
 ): ClassFolder[] {
   const folders = new Map<number, ClassFolder>();
   const ensure = (classLevel: number) => {
@@ -43,8 +55,25 @@ function classFolders(
     return created;
   };
   const addProgram = (folder: ClassFolder, name: string) => {
-    if (!folder.programs.includes(name)) folder.programs.push(name);
+    const label = programLabel(name, name).trim();
+    if (!label) return;
+    if (!folder.programs.includes(label)) folder.programs.push(label);
   };
+
+  // Enrolled programs first — first page should show Class + program name.
+  for (const offering of programOfferings) {
+    const name = offering.programName || offering.programCode;
+    const levels = new Set<number>();
+    for (const row of offering.classes ?? []) {
+      if (row.classLevel >= 1 && row.classLevel <= 12) levels.add(row.classLevel);
+    }
+    if (offering.classFrom >= 1 && offering.classTo >= offering.classFrom) {
+      for (let level = offering.classFrom; level <= Math.min(12, offering.classTo); level += 1) {
+        levels.add(level);
+      }
+    }
+    for (const classLevel of levels) addProgram(ensure(classLevel), name);
+  }
 
   for (const row of organization?.wholeClasses ?? []) {
     const folder = ensure(row.classLevel);
@@ -59,6 +88,10 @@ function classFolders(
     folder.studentCount += 1;
     addProgram(folder, student.programName);
   }
+  // School: every enrolled class. Teacher: every assigned class.
+  for (const classLevel of ensureClassLevels) {
+    if (classLevel >= 1 && classLevel <= 12) ensure(classLevel);
+  }
 
   return [...folders.values()].sort((a, b) => a.classLevel - b.classLevel);
 }
@@ -72,7 +105,10 @@ export function SubjectReportsDrive({
   classLevel,
   organization,
   students = [],
+  programOfferings = [],
+  ensureClassLevels = [],
   report,
+  includeSchoolParam = true,
 }: SubjectReportsDriveProps) {
   const setDrivePath = useSetDrivePathCrumbs();
   const school = schools.find((item) => item.id === schoolId);
@@ -80,7 +116,7 @@ export function SubjectReportsDrive({
 
   const href = (next: { school?: string; classLevel?: number }) => {
     const params = new URLSearchParams();
-    if (next.school) params.set("school", next.school);
+    if (includeSchoolParam && next.school) params.set("school", next.school);
     if (next.classLevel != null) params.set("class", String(next.classLevel));
     const qs = params.toString();
     return qs ? `${basePath}?${qs}` : basePath;
@@ -89,42 +125,50 @@ export function SubjectReportsDrive({
   useEffect(() => {
     if (!setDrivePath) return;
     const crumbs: DriveCrumb[] = [];
-    if (schoolId && label) crumbs.push({ label, href: href({ school: schoolId }) });
-    if (schoolId && label && classLevel != null) {
+    if (includeSchoolParam && schoolId && label) {
+      crumbs.push({ label, href: href({ school: schoolId }) });
+    }
+    if (classLevel != null) {
       crumbs.push({
         label: `Class ${classLevel}`,
         href: href({ school: schoolId, classLevel }),
       });
-    } else if (!schoolId && classLevel != null) {
-      crumbs.push({ label: `Class ${classLevel}`, href: href({ classLevel }) });
     }
     setDrivePath(crumbs);
     return () => setDrivePath([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schoolId, label, classLevel, setDrivePath, basePath]);
+  }, [schoolId, label, classLevel, setDrivePath, basePath, includeSchoolParam]);
 
   if (classLevel != null) {
     return report ? <SubjectReportTable report={report} /> : null;
   }
 
   if (schoolId || schools.length === 0) {
-    // School / teacher (or admin with school open): class folders.
-    const folders = classFolders(organization, students);
+    // School / teacher (or admin with school open): class folders with program names.
+    const folders = classFolders(
+      organization,
+      students,
+      ensureClassLevels,
+      programOfferings,
+    );
     const breadcrumbs: DriveCrumb[] = [{ label: rootLabel, href: basePath }];
-    if (schoolId && label) breadcrumbs.push({ label, href: href({ school: schoolId }) });
+    if (includeSchoolParam && schoolId && label) {
+      breadcrumbs.push({ label, href: href({ school: schoolId }) });
+    }
 
     const items: DriveItem[] = folders.map((folder) => {
-      const programs = folder.programs.map((name) => programLabel(name, name)).join(", ");
+      const programs = folder.programs.join(", ");
       const count =
         folder.studentCount > 0
           ? `${folder.studentCount} student${folder.studentCount === 1 ? "" : "s"}`
-          : "Empty";
+          : null;
       return {
         id: String(folder.classLevel),
         name: `Class ${folder.classLevel}`,
         kind: "folder" as const,
         href: href({ school: schoolId, classLevel: folder.classLevel }),
-        detail: [programs, count].filter(Boolean).join(" · "),
+        // First page: class + program name(s); open folder for the report.
+        detail: [programs || "Program", count].filter(Boolean).join(" · "),
       };
     });
 
@@ -132,7 +176,11 @@ export function SubjectReportsDrive({
       <DriveBrowser
         breadcrumbs={breadcrumbs}
         items={items}
-        emptyText="No classes set up yet"
+        emptyText={
+          ensureClassLevels.length === 0 && folders.length === 0
+            ? "No classes available"
+            : "No classes set up yet"
+        }
         searchPlaceholder="Search classes"
       />
     );

@@ -51,10 +51,9 @@ export function matchClassScansToRows(
       if (scan && !used.has(scan.id)) {
         used.add(scan.id);
         matched.set(row.key, scan);
-        continue;
       }
-      // Roll present but no roll-OMR — still allow a blank OMR with this name.
-      takeBlankByName(row.key, row.name, row.blankNameIndex);
+      // Do not attach blank-roll OMRs onto roster students by name — those sheets
+      // belong on blank-reg walk-in rows for that test only.
       continue;
     }
     takeBlankByName(row.key, row.name, row.blankNameIndex);

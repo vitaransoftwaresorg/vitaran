@@ -612,9 +612,10 @@ export async function recordOmrResult(entry: OmrResultEntry) {
   let onRoster = entryRoll
     ? programRoster.find((student) => foldRoll(student.rollNo) === entryRoll) ?? null
     : null;
-  // Wrong / blank OMR roll but unique name in this class+program → bind to that student.
-  // Stops “same kid, many walk-in rows” when the bubble mistook the reg number.
-  if (!onRoster && foldedName) {
+  // Wrong (non-blank) OMR roll + unique name → bind to that roster student.
+  // Blank roll stays a walk-in on THIS test only — never merge onto the roster or the
+  // name would show on every test’s class list under their real registration.
+  if (!onRoster && entryRoll && foldedName) {
     const byName = programRoster.filter((student) => foldName(student.name) === foldedName);
     if (byName.length === 1) onRoster = byName[0]!;
   }
@@ -1210,10 +1211,11 @@ function projectSheetOntoRoster(
       if (text && !classCellMatches(text, classLevel)) return;
     }
     const name = nameCol >= 0 ? foldName(saved[nameCol]) : "";
+    const savedRoll = rollCol >= 0 ? foldRoll(saved[rollCol]) : "";
     const matches = name ? rosterNameIndexes.get(name) : undefined;
-    // Auto-bind only onto an empty roster seat. If that student already has marks,
-    // keep this as a walk-in so operators can Assign a blank/wrong reg.
-    if (matches?.length === 1) {
+    // Wrong-reg rows with a unique roster name can merge onto an empty seat.
+    // Blank-reg rows stay walk-ins on this test sheet only (Assign later).
+    if (savedRoll && matches?.length === 1) {
       const target = rosterRows[matches[0]!]!;
       if (rowHasMarkCells(saved, roles) && !rowHasMarkCells(target, roles)) {
         absorbMarks(target, saved, roles);

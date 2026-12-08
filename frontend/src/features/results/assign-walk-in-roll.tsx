@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Link2, Loader2 } from "lucide-react";
+import { Link2, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -15,13 +15,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { matchesSearch } from "@/components/shared/table-search";
+import { cn } from "@/lib/utils";
 import type { Student } from "@/types/student";
 import { assignWalkInResultAction } from "./actions";
 
@@ -45,17 +41,24 @@ export function AssignWalkInRollButton({
 }: AssignWalkInRollProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const [targetRoll, setTargetRoll] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const items = useMemo(
-    () =>
-      emptyTargets.map((student) => ({
-        value: student.rollNo,
-        label: `${student.rollNo} · ${student.name}`,
-      })),
-    [emptyTargets],
-  );
+  const filtered = useMemo(() => {
+    const q = query.trim();
+    return emptyTargets.filter((student) =>
+      matchesSearch(q, student.rollNo, student.name, student.sectionName ?? ""),
+    );
+  }, [emptyTargets, query]);
+
+  const selected = emptyTargets.find((student) => student.rollNo === targetRoll);
+
+  function openDialog() {
+    setQuery("");
+    setTargetRoll(null);
+    setOpen(true);
+  }
 
   function confirm() {
     if (!targetRoll) {
@@ -76,6 +79,7 @@ export function AssignWalkInRollButton({
       toast.success(`Assigned to ${result.targetRoll} · ${result.targetName}`);
       setOpen(false);
       setTargetRoll(null);
+      setQuery("");
       router.refresh();
     });
   }
@@ -103,10 +107,7 @@ export function AssignWalkInRollButton({
         variant="outline"
         size="sm"
         className="h-8 gap-1.5"
-        onClick={() => {
-          setTargetRoll(null);
-          setOpen(true);
-        }}
+        onClick={openDialog}
       >
         <Link2 className="size-3.5" />
         Assign
@@ -118,40 +119,90 @@ export function AssignWalkInRollButton({
             <AlertDialogTitle>Assign registration number</AlertDialogTitle>
             <AlertDialogDescription>
               Move marks for{" "}
-              <span className="font-medium text-foreground">{sourceName || "this name-saved row"}</span>
+              <span className="font-medium text-foreground">
+                {sourceName || "this name-saved row"}
+              </span>
               {sourceRoll ? (
                 <>
                   {" "}
                   (roll <span className="font-mono">{sourceRoll}</span>)
                 </>
               ) : null}{" "}
-              onto a registration that has no marks for this test. The name-saved row is removed.
+              onto a registration that has no marks for this test. The name-saved row is
+              removed.
             </AlertDialogDescription>
           </AlertDialogHeader>
 
           <Field>
-            <FieldLabel>Registration number</FieldLabel>
-            <Select
-              items={items}
-              value={targetRoll}
-              onValueChange={(value) => setTargetRoll(value)}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Select empty registration" />
-              </SelectTrigger>
-              <SelectContent>
-                {items.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <FieldLabel>Search registration or name</FieldLabel>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-neutral-400" />
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.currentTarget.value)}
+                placeholder="Type reg no or name…"
+                className="pl-8"
+                autoFocus
+                disabled={pending}
+              />
+            </div>
           </Field>
+
+          <div className="max-h-56 overflow-y-auto rounded-lg border border-neutral-200">
+            {filtered.length === 0 ? (
+              <p className="px-3 py-6 text-center text-sm text-neutral-500">
+                No empty registration matches “{query.trim()}”
+              </p>
+            ) : (
+              <ul className="divide-y divide-neutral-100">
+                {filtered.map((student) => {
+                  const active = student.rollNo === targetRoll;
+                  return (
+                    <li key={student.id}>
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => setTargetRoll(student.rollNo)}
+                        className={cn(
+                          "flex w-full flex-col items-start gap-0.5 px-3 py-2.5 text-left text-sm transition-colors",
+                          active
+                            ? "bg-brand-50 text-brand-950"
+                            : "hover:bg-neutral-50 text-neutral-900",
+                        )}
+                      >
+                        <span className="font-mono font-semibold tabular-nums">
+                          {student.rollNo}
+                        </span>
+                        <span className="text-neutral-600">
+                          {student.name}
+                          {student.sectionName ? ` · ${student.sectionName}` : ""}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          {selected ? (
+            <p className="text-xs text-neutral-600">
+              Selected:{" "}
+              <span className="font-mono font-semibold text-neutral-900">
+                {selected.rollNo}
+              </span>{" "}
+              · {selected.name}
+            </p>
+          ) : null}
 
           <AlertDialogFooter>
             <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-            <Button type="button" disabled={pending || !targetRoll} onClick={confirm} className="gap-1.5">
+            <Button
+              type="button"
+              disabled={pending || !targetRoll}
+              onClick={confirm}
+              className="gap-1.5"
+            >
               {pending ? <Loader2 className="size-4 animate-spin" /> : null}
               Assign
             </Button>

@@ -383,7 +383,11 @@ export function ResultSheetCard({
                       </TableCell>
                       <TableCell className="border border-neutral-300 px-1 py-1 text-center">
                         <OmrCell
-                          scan={scanByRowIndex.get(String(rowIndex))}
+                          scan={
+                            hasMarks(row)
+                              ? scanByRowIndex.get(String(rowIndex))
+                              : undefined
+                          }
                           basePath={files.basePath}
                         />
                       </TableCell>

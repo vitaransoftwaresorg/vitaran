@@ -38,16 +38,21 @@ export default async function TeacherSubjectReportsPage({
       : undefined;
 
   const teacher = await verifyTeacherSession();
-  const assignedLevels = new Set<number>([
-    ...teacher.assignments.map((row) => row.classLevel),
-    ...(teacher.classTeacherSections ?? []).map((row) => row.classLevel),
-  ]);
+  const assignedLevels = [
+    ...new Set([
+      ...teacher.assignments.map((row) => row.classLevel),
+      ...(teacher.classTeacherSections ?? []).map((row) => row.classLevel),
+    ]),
+  ]
+    .filter((level) => level >= 1 && level <= 12)
+    .sort((a, b) => a - b);
+  const assignedSet = new Set(assignedLevels);
   const allowedClass =
-    classLevel != null && assignedLevels.has(classLevel) ? classLevel : undefined;
+    classLevel != null && assignedSet.has(classLevel) ? classLevel : undefined;
 
   const organization = assignedOrganization(
     await listTeacherClassOrganization(),
-    assignedLevels,
+    assignedSet,
   );
   const studentsPage =
     allowedClass == null
@@ -63,8 +68,8 @@ export default async function TeacherSubjectReportsPage({
         description={
           allowedClass != null
             ? `Class ${allowedClass} · test percentages and averages`
-            : assignedLevels.size > 0
-              ? "Open one of your assigned classes"
+            : assignedLevels.length > 0
+              ? "Your assigned classes"
               : "No classes are assigned to you yet"
         }
         count={report?.rows.length}
@@ -76,6 +81,9 @@ export default async function TeacherSubjectReportsPage({
         classLevel={allowedClass}
         organization={organization}
         students={studentsPage?.items ?? []}
+        programOfferings={teacher.school.schoolPrograms}
+        ensureClassLevels={assignedLevels}
+        includeSchoolParam={false}
         report={report}
       />
     </div>
