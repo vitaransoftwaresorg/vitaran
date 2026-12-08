@@ -46,10 +46,41 @@ jobs:
             exit 1
           fi
           PORT="${PORT:-22}"
+
+          # Reachability probe with retries — timeouts are usually VPS firewall / SSH down,
+          # not a bad deploy script. GitHub-hosted runners use changing public IPs.
+          attempt=1
+          max_attempts=5
+          while [ "$attempt" -le "$max_attempts" ]; do
+            echo "SSH reachability attempt ${attempt}/${max_attempts} → ${USER}@${HOST}:${PORT}"
+            if ssh -i ~/.ssh/id_ed25519 \
+              -p "$PORT" \
+              -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=20 \
+              -o ConnectionAttempts=1 \
+              -o ServerAliveInterval=15 \
+              -o ServerAliveCountMax=3 \
+              "$USER@$HOST" 'echo ssh-ok'; then
+              break
+            fi
+            if [ "$attempt" -eq "$max_attempts" ]; then
+              echo "SSH timed out after ${max_attempts} attempts." >&2
+              echo "Check: VPS up, sshd listening on ${PORT}, firewall/security group allows GitHub Actions egress." >&2
+              echo "From your laptop: ssh -p ${PORT} ${USER}@${HOST}" >&2
+              exit 255
+            fi
+            sleep $((attempt * 15))
+            attempt=$((attempt + 1))
+          done
+
           ssh -i ~/.ssh/id_ed25519 \
             -p "$PORT" \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=20 \
+            -o ServerAliveInterval=15 \
+            -o ServerAliveCountMax=6 \
             "$USER@$HOST" \
             'set -euo pipefail
              export NVM_DIR="$HOME/.nvm"
@@ -59,5 +90,5 @@ jobs:
              git fetch origin main
              git reset --hard origin/main
              chmod +x scripts/vps-deploy.sh
-             # Script owns clean/build/migrate/pm2. Import of teacher resources is not part of deploy.
+             # Offline stage build + atomic cutover (live site stays up during npm ci/build).
              ./scripts/vps-deploy.sh'
