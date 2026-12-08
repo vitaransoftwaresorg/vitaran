@@ -114,10 +114,11 @@ export function SubjectReportsDrive({
   const school = schools.find((item) => item.id === schoolId);
   const label = schoolName ?? school?.name;
 
-  const href = (next: { school?: string; classLevel?: number }) => {
+  const href = (next: { school?: string; classLevel?: number; subject?: string }) => {
     const params = new URLSearchParams();
     if (includeSchoolParam && next.school) params.set("school", next.school);
     if (next.classLevel != null) params.set("class", String(next.classLevel));
+    if (next.subject && next.subject !== "ALL") params.set("subject", next.subject);
     const qs = params.toString();
     return qs ? `${basePath}?${qs}` : basePath;
   };

@@ -151,6 +151,8 @@ export const subjectReportQuerySchema = z.object({
   schoolId: z.uuid().optional(),
   classLevel: z.coerce.number().int().min(1).max(12),
   sectionId: z.uuid().optional(),
+  /** ALL | MATHEMATICS | PHYSICS | CHEMISTRY | BIOLOGY */
+  subject: z.string().trim().min(1).max(32).optional(),
 });
 
 export type SubjectReportQueryInput = z.infer<typeof subjectReportQuerySchema>;

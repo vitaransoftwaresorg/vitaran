@@ -1059,7 +1059,10 @@ export async function getStudentProfilesPdf(ids: string[], scope: PerformanceSco
   const data = await renderStudentProfilesPdf(
     students.map((student) => ({
       schoolId: student.schoolId,
-      data: profilePdfData(student, indexBySchool.get(student.schoolId)!(student.rollNo)),
+      data: profilePdfData(
+        student,
+        indexBySchool.get(student.schoolId)!(student.rollNo, student.name),
+      ),
     })),
     {
       vitaran,

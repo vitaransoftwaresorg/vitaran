@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/features/admin/page-header";
 import { verifyTeacherSession } from "@/features/teacher-auth/session";
 import { TEACHER_SUBJECT_REPORTS_PATH } from "@/features/subject-reports/constants";
+import { SubjectReportTabs } from "@/features/subject-reports/subject-report-tabs";
 import { SubjectReportsDrive } from "@/features/subject-reports/subject-reports-drive";
+import { subjectReportDescription } from "@/features/subject-reports/subject-tabs";
 import { listTeacherClassOrganization } from "@/services/sections";
 import { getTeacherSubjectReport, listTeacherStudents } from "@/services/students";
 import type { ClassOrganization } from "@/types/section";
@@ -36,6 +38,8 @@ export default async function TeacherSubjectReportsPage({
     Number.isInteger(classLevelRaw) && classLevelRaw >= 1 && classLevelRaw <= 12
       ? classLevelRaw
       : undefined;
+  const subjectRaw = first(query.subject)?.trim();
+  const subject = subjectRaw ? subjectRaw.toUpperCase() : undefined;
 
   const teacher = await verifyTeacherSession();
   const assignedLevels = [
@@ -59,7 +63,9 @@ export default async function TeacherSubjectReportsPage({
       ? await listTeacherStudents({ status: "ACTIVE", pageSize: 500 })
       : null;
   const report =
-    allowedClass != null ? await getTeacherSubjectReport({ classLevel: allowedClass }) : null;
+    allowedClass != null
+      ? await getTeacherSubjectReport({ classLevel: allowedClass, subject })
+      : null;
 
   return (
     <div className="w-full space-y-4">
@@ -67,12 +73,27 @@ export default async function TeacherSubjectReportsPage({
         title={allowedClass != null ? `Class ${allowedClass}` : "Subject Reports"}
         description={
           allowedClass != null
-            ? "Test percentages and averages"
+            ? subjectReportDescription(
+                allowedClass,
+                report?.subject ?? subject,
+                report?.subjects,
+              )
             : assignedLevels.length > 0
               ? "Your assigned classes"
               : "No classes are assigned to you yet"
         }
         count={report?.rows.length}
+        actions={
+          report && allowedClass != null ? (
+            <SubjectReportTabs
+              basePath={TEACHER_SUBJECT_REPORTS_PATH}
+              classLevel={allowedClass}
+              includeSchoolParam={false}
+              subjects={report.subjects}
+              active={report.subject}
+            />
+          ) : null
+        }
       />
       <SubjectReportsDrive
         basePath={TEACHER_SUBJECT_REPORTS_PATH}

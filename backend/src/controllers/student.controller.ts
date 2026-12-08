@@ -373,7 +373,12 @@ export const getAdminSubjectReport: RequestHandler = async (req, res) => {
   sendSuccess(
     res,
     await subjectReportService.getSubjectReport(
-      { schoolId: query.schoolId, classLevel: query.classLevel, sectionId: query.sectionId },
+      {
+        schoolId: query.schoolId,
+        classLevel: query.classLevel,
+        sectionId: query.sectionId,
+        subject: query.subject,
+      },
       { publishedOnly: false },
     ),
   );
@@ -385,7 +390,12 @@ export const getSchoolSubjectReport: RequestHandler = async (req, res) => {
   sendSuccess(
     res,
     await subjectReportService.getSubjectReport(
-      { schoolId: school.id, classLevel: query.classLevel, sectionId: query.sectionId },
+      {
+        schoolId: school.id,
+        classLevel: query.classLevel,
+        sectionId: query.sectionId,
+        subject: query.subject,
+      },
       { publishedOnly: true },
     ),
   );
@@ -397,7 +407,12 @@ export const getTeacherSubjectReport: RequestHandler = async (req, res) => {
   sendSuccess(
     res,
     await subjectReportService.getSubjectReport(
-      { schoolId: teacher.school.id, classLevel: query.classLevel, sectionId: query.sectionId },
+      {
+        schoolId: teacher.school.id,
+        classLevel: query.classLevel,
+        sectionId: query.sectionId,
+        subject: query.subject,
+      },
       { publishedOnly: true, teacher },
     ),
   );

@@ -4,6 +4,7 @@ import * as resultRepository from "../repositories/result.repository.js";
 import type { CellValue } from "../utils/excel.js";
 import {
   columnRole,
+  foldName,
   foldRoll,
   maxFromLabel,
   numberCell,
@@ -49,14 +50,22 @@ const subjectLabel = (column: string) => {
 const percentOf = (marks: number | null, max: number | null) =>
   marks != null && max ? Math.round((marks / max) * 10000) / 100 : null;
 
+export type SchoolTestResultsLookup = ((
+  rollNo: string,
+  name?: string,
+) => StudentTestResult[]) & {
+  /** Name-only sheet rows that scored at least one test (walk-ins). */
+  blankWalkIns: Array<{ name: string; results: StudentTestResult[] }>;
+};
+
 /**
- * Loads a school's result sets once and returns a lookup from registration number to
- * that student's tests (in test order), so a whole class costs one query.
+ * Loads a school's result sets once and returns a lookup from registration number
+ * (or blank-reg name) to that student's tests, so a whole class costs one query.
  */
 export async function schoolTestResultsIndex(
   schoolId: string,
   options: { publishedOnly: boolean },
-): Promise<(rollNo: string) => StudentTestResult[]> {
+): Promise<SchoolTestResultsLookup> {
   const sets = await prisma.resultSet.findMany({
     where: { schoolId, ...(options.publishedOnly ? { published: true } : {}) },
     select: {
@@ -114,6 +123,9 @@ export async function schoolTestResultsIndex(
   };
 
   const byRoll = new Map<string, StudentTestResult[]>();
+  // Blank-reg name-only rows (walk-ins) — matched by folded name when roll is empty.
+  const byBlankName = new Map<string, StudentTestResult[]>();
+  const blankDisplayName = new Map<string, string>();
   for (const set of sets) {
     const setProgramName = await programName(set.programCode, set.programName);
     for (const sheet of set.sheets) {
@@ -128,13 +140,16 @@ export async function schoolTestResultsIndex(
       const columns = ranked.columns;
       const roles = columns.map(columnRole);
       const rollCol = roles.indexOf("roll");
+      const nameCol = roles.indexOf("name");
       if (rollCol < 0) continue;
       const rows = recomputeSheet(columns, ranked.rows, sheet.classLevel, peers);
       const seen = new Set<string>();
       for (const row of rows) {
         const roll = foldRoll(row[rollCol]);
-        if (!roll || seen.has(roll)) continue;
-        seen.add(roll);
+        const name = nameCol >= 0 ? foldName(row[nameCol]) : "";
+        const key = roll || (name ? `name:${name}` : "");
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
 
         const at = (role: NonNullable<ReturnType<typeof columnRole>>) => roles.indexOf(role);
         const subjectCols = roles.flatMap((role, index) => (role === "subject" ? [index] : []));
@@ -156,9 +171,7 @@ export async function schoolTestResultsIndex(
         const totalMax =
           (totalCol >= 0 ? maxFromLabel(columns[totalCol]!) : null) ??
           (subjects.reduce((sum, subject) => sum + (subject.max ?? 0), 0) || null);
-        const list = byRoll.get(roll) ?? [];
-        byRoll.set(roll, list);
-        list.push({
+        const entry: StudentTestResult = {
           resultSetId: set.id,
           testNumber: set.testNumber,
           testId: /^T-\d+$/i.test(set.testId) ? null : set.testId,
@@ -174,7 +187,20 @@ export async function schoolTestResultsIndex(
           classRank: numberCell(row[at("classRank")]),
           sectionRank: numberCell(row[at("sectionRank")]),
           overallRank: numberCell(row[at("overallRank")]),
-        });
+        };
+        if (roll) {
+          const list = byRoll.get(roll) ?? [];
+          byRoll.set(roll, list);
+          list.push(entry);
+        } else if (name) {
+          const list = byBlankName.get(name) ?? [];
+          byBlankName.set(name, list);
+          list.push(entry);
+          if (!blankDisplayName.has(name) && nameCol >= 0) {
+            const raw = String(row[nameCol] ?? "").replaceAll("\n", " ").replace(/\s+/g, " ").trim();
+            if (raw) blankDisplayName.set(name, raw);
+          }
+        }
       }
     }
   }
@@ -182,15 +208,31 @@ export async function schoolTestResultsIndex(
   for (const list of byRoll.values()) {
     list.sort((a, b) => a.testNumber - b.testNumber || a.date.localeCompare(b.date));
   }
-  return (rollNo) => byRoll.get(foldRoll(rollNo)) ?? [];
+  for (const list of byBlankName.values()) {
+    list.sort((a, b) => a.testNumber - b.testNumber || a.date.localeCompare(b.date));
+  }
+  const lookup = ((rollNo: string, name?: string) => {
+    const roll = foldRoll(rollNo);
+    if (roll) return byRoll.get(roll) ?? [];
+    const folded = foldName(name);
+    return folded ? (byBlankName.get(folded) ?? []) : [];
+  }) as SchoolTestResultsLookup;
+  lookup.blankWalkIns = [...byBlankName.entries()].map(([name, results]) => ({
+    name: blankDisplayName.get(name) ?? name,
+    results,
+  }));
+  return lookup;
 }
 
-/** Every saved test for one student (matched by registration number), in test order. */
+/** Every saved test for one student (by registration, or blank-reg name), in test order. */
 export async function studentTestResults(
-  student: { schoolId: string; rollNo: string },
+  student: { schoolId: string; rollNo: string; name?: string },
   options: { publishedOnly: boolean },
 ): Promise<StudentTestResult[]> {
-  const results = (await schoolTestResultsIndex(student.schoolId, options))(student.rollNo);
+  const results = (await schoolTestResultsIndex(student.schoolId, options))(
+    student.rollNo,
+    student.name,
+  );
   if (results.length === 0) return results;
 
   const roll = foldRoll(student.rollNo);

@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/features/admin/page-header";
 import { ADMIN_SUBJECT_REPORTS_PATH } from "@/features/subject-reports/constants";
+import { SubjectReportTabs } from "@/features/subject-reports/subject-report-tabs";
 import { SubjectReportsDrive } from "@/features/subject-reports/subject-reports-drive";
+import { subjectReportDescription } from "@/features/subject-reports/subject-tabs";
 import { listAdminSchoolSections } from "@/services/sections";
 import { listSchoolOptions } from "@/services/schools";
 import { getAdminSubjectReport, listAdminSchoolStudents } from "@/services/students";
@@ -27,6 +29,8 @@ export default async function AdminSubjectReportsPage({
     Number.isInteger(classLevelRaw) && classLevelRaw >= 1 && classLevelRaw <= 12
       ? classLevelRaw
       : undefined;
+  const subjectRaw = first(query.subject)?.trim();
+  const subject = subjectRaw ? subjectRaw.toUpperCase() : undefined;
 
   const schools = await listSchoolOptions();
   const school = schoolId ? schools.find((item) => item.id === schoolId) : undefined;
@@ -37,12 +41,12 @@ export default async function AdminSubjectReportsPage({
       : null;
   const report =
     school && classLevel != null
-      ? await getAdminSubjectReport({ schoolId: school.id, classLevel })
+      ? await getAdminSubjectReport({ schoolId: school.id, classLevel, subject })
       : null;
 
   const description = school
     ? classLevel != null
-      ? `Class ${classLevel} · test percentages and averages`
+      ? subjectReportDescription(classLevel, report?.subject ?? subject, report?.subjects)
       : "Open a class to view the subject report"
     : "Open a school, then a class";
 
@@ -52,6 +56,17 @@ export default async function AdminSubjectReportsPage({
         title={classLevel != null ? `Class ${classLevel}` : "Subject Reports"}
         description={description}
         count={report?.rows.length}
+        actions={
+          report && classLevel != null ? (
+            <SubjectReportTabs
+              basePath={ADMIN_SUBJECT_REPORTS_PATH}
+              classLevel={classLevel}
+              schoolId={school?.id}
+              subjects={report.subjects}
+              active={report.subject}
+            />
+          ) : null
+        }
       />
       <SubjectReportsDrive
         basePath={ADMIN_SUBJECT_REPORTS_PATH}

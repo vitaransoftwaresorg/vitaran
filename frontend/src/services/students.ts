@@ -402,6 +402,8 @@ type SubjectReportParams = {
   schoolId?: string;
   classLevel: number;
   sectionId?: string;
+  /** ALL | MATHEMATICS | PHYSICS | CHEMISTRY | BIOLOGY */
+  subject?: string;
 };
 
 function subjectReportQuery(params: SubjectReportParams) {
@@ -409,6 +411,7 @@ function subjectReportQuery(params: SubjectReportParams) {
   search.set("classLevel", String(params.classLevel));
   if (params.schoolId) search.set("schoolId", params.schoolId);
   if (params.sectionId) search.set("sectionId", params.sectionId);
+  if (params.subject) search.set("subject", params.subject);
   return `?${search}`;
 }
 

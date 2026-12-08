@@ -27,7 +27,7 @@ export function PageHeader({
   const hasLead = Boolean(title || description || count !== undefined);
 
   return (
-    <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-3">
+    <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-center sm:gap-x-4 sm:gap-y-2">
       {hasLead ? (
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           {title ? (
@@ -49,7 +49,7 @@ export function PageHeader({
             <p
               className={
                 title
-                  ? "text-sm text-muted-foreground"
+                  ? "text-base font-medium text-neutral-600 sm:text-lg"
                   : "text-sm font-medium text-neutral-600 tabular-nums"
               }
             >
@@ -61,7 +61,7 @@ export function PageHeader({
 
       {toolbar ? <div className="min-w-0 w-full sm:w-auto sm:flex-1">{toolbar}</div> : null}
       {actions ? (
-        <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:justify-end">
+        <div className="flex w-full shrink-0 flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:justify-end">
           {actions}
         </div>
       ) : null}
