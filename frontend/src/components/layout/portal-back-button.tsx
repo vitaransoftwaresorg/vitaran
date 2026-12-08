@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { useInPageBackHandler } from "@/components/layout/in-page-back";
+import { silenceLive } from "@/features/live/silence";
 
 type PortalBackButtonProps = {
   getParentHref: (pathname: string, search?: string) => string | null;
@@ -29,11 +30,10 @@ export function PortalBackButton({
       inPageBack();
       return;
     }
+    silenceLive(2_500);
     const search = typeof window === "undefined" ? "" : window.location.search;
     const href = getParentHref(pathname, search) ?? homeHref;
     router.push(href);
-    // Same path, different Drive query — push alone can leave the folder stale.
-    if (href.split("?")[0] === pathname) router.refresh();
   };
 
   return (

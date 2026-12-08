@@ -20,7 +20,7 @@ type PortalAnswerKeysBoardProps = {
   description: string;
 };
 
-/** Reloads instantly when admin publishes/hides keys — live stream + focus/visibility. */
+/** Reloads when admin publishes/hides keys — live stream only (no focus thrash). */
 export function PortalAnswerKeysBoard({
   role,
   basePath,
@@ -41,20 +41,10 @@ export function PortalAnswerKeysBoard({
     })();
   }, [role]);
 
-  useLiveContent("answer-keys", reload);
+  useLiveContent("answer-keys", reload, undefined, 800);
 
   useEffect(() => {
     reload();
-
-    const onVisible = () => {
-      if (document.visibilityState === "visible") reload();
-    };
-    window.addEventListener("focus", reload);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.removeEventListener("focus", reload);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
   }, [reload]);
 
   if (documents === null) {

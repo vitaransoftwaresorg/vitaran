@@ -13,6 +13,7 @@ import {
   TYPE_LABELS,
 } from "@/features/schools/constants";
 import type { AnswerKey } from "@/types/answer-key";
+import { answerKeyPublishKind, answerKeyPublishMessages } from "./publish-copy";
 import type { DeleteResult } from "@/types/document";
 import type { LearningProgram } from "@/types/program";
 import { formatDateTime } from "@/utils/format";
@@ -239,6 +240,7 @@ export function AnswerKeysDrive({
 
         const href = documentAnswersHref(ANSWER_KEYS_PATH, file.id, link(drivePath));
         const publishLabel = `Class ${classLevel} answer key`;
+        const publish = answerKeyPublishMessages(answerKeyPublishKind(file));
         const actions = [
           { label: "View", href, icon: "view" as const },
           { label: "Update", href, icon: "edit" as const },
@@ -268,10 +270,13 @@ export function AnswerKeysDrive({
           fileKind: "key" as const,
           href,
           testId: enteredTestId(file.testId),
-          detail: file.published ? `${filled} answers · Published` : `${filled} answers · Hidden`,
+          detail: file.published
+            ? `${filled} answers · Published`
+            : `${filled} answers · Hidden`,
           modified: wasEdited(file) ? formatDateTime(file.updatedAt) : undefined,
           published: file.published,
           publishLabel,
+          publishMessages: publish,
           onPublish: publishAction.bind(null, file.id),
           onDelete: () => deleteAnswerKeyAction(file.id),
           deleteNoun: ANSWER_KEY_NOUN,
@@ -302,6 +307,7 @@ export function AnswerKeysDrive({
       ? `Class ${file.classLevel} answer key`
       : `Test ${file.testNumber} · Class ${file.classLevel} answer key`;
     const answers = file.answerCount ?? 0;
+    const publish = answerKeyPublishMessages(answerKeyPublishKind(file));
     return [
       {
         id: file.id,
@@ -314,6 +320,9 @@ export function AnswerKeysDrive({
           ? `${answers} answers · Published`
           : `${answers} answers · Hidden`,
         publishLabel: label,
+        published: file.published,
+        publishMessages: publish,
+        onPublish: publishAction.bind(null, file.id),
         onDelete: () => deleteAnswerKeyAction(file.id),
         deleteNoun: ANSWER_KEY_NOUN,
         actions: [
@@ -342,15 +351,8 @@ export function AnswerKeysDrive({
     ];
   });
 
-  const driveKey = [
-    path.program ?? "root",
-    path.schoolId ?? "",
-    path.testNumber != null ? `t${path.testNumber}` : "",
-  ].join(":");
-
   return (
     <DriveBrowser
-      key={driveKey}
       breadcrumbs={breadcrumbs}
       items={driveItems}
       searchItems={searchItems}

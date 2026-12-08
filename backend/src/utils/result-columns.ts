@@ -112,6 +112,9 @@ export function columnsForExamSubjects(
 export const foldLabel = (label: string) => label.replaceAll("\n", " ").replace(/\s+/g, " ").trim().toLowerCase();
 export const foldRoll = (value: CellValue | undefined) =>
   String(value ?? "").trim().toUpperCase().replace(/\s+/g, "");
+/** Collapse name spacing/case so OMR walk-ins can match the roster student. */
+export const foldName = (value: CellValue | undefined) =>
+  String(value ?? "").replaceAll("\n", " ").replace(/\s+/g, " ").trim().toLowerCase();
 
 /** Require the M suffix so unrelated "(100)" labels are not treated as marks. */
 export function maxFromLabel(label: string) {
@@ -178,7 +181,7 @@ export function standardColumns(subjects: Array<{ subject: string; maxMarks: num
     max > 0 ? `Total Marks (${max}M)` : "Total Marks",
     "Percentage",
     "Section Rank",
-    "Class Rank",
+    "Overall Rank",
   ];
 }
 
@@ -266,7 +269,7 @@ export function withRankColumns(columns: string[], rows: CellValue[][], classLev
   const nextRoles = next.map(columnRole);
   const suffix = [
     ...(nextRoles.includes("sectionRank") ? [] : ["Section Rank"]),
-    ...(nextRoles.includes("classRank") ? [] : ["Class Rank"]),
+    ...(nextRoles.includes("classRank") ? [] : ["Overall Rank"]),
   ];
   if (suffix.length === 0 || !nextRoles.includes("total")) {
     return { columns: next, rows: padded };
@@ -275,6 +278,23 @@ export function withRankColumns(columns: string[], rows: CellValue[][], classLev
   next = [...next, ...suffix];
   padded = padded.map((row) => [...row, ...suffix.map(() => null)]);
   return { columns: next, rows: rankRows(next, padded, classLevel) };
+}
+
+/** Competition ranks from totals: 1 + count of strictly higher scores (O(n log n)). */
+function competitionRanks(totals: Array<number | null>): Array<number | null> {
+  const counts = new Map<number, number>();
+  for (const total of totals) {
+    if (total == null) continue;
+    counts.set(total, (counts.get(total) ?? 0) + 1);
+  }
+  const ordered = [...counts.keys()].sort((a, b) => b - a);
+  const better = new Map<number, number>();
+  let seen = 0;
+  for (const total of ordered) {
+    better.set(total, seen);
+    seen += counts.get(total) ?? 0;
+  }
+  return totals.map((total) => (total == null ? null : (better.get(total) ?? 0) + 1));
 }
 
 /** Rows by total, highest first, with section/class ranks filled; equal totals share a rank. */
@@ -297,19 +317,31 @@ function rankRows(columns: string[], filled: CellValue[][], classLevel: number) 
   };
 
   const sorted = [...filled].sort((a, b) => totalOf(b) - totalOf(a));
-  return sorted.map((row) => {
-    const total = numberCell(row[totalCol]);
+  const classTotals = sorted.map((row) => numberCell(row[totalCol]));
+  const classRanks = classRankCol >= 0 ? competitionRanks(classTotals) : null;
+
+  const sectionRankByIndex: Array<number | null> | null =
+    sectionRankCol >= 0 ? new Array(sorted.length).fill(null) : null;
+  if (sectionRankByIndex) {
+    const bySection = new Map<string, number[]>();
+    sorted.forEach((row, index) => {
+      const key = sectionOf(row);
+      const list = bySection.get(key);
+      if (list) list.push(index);
+      else bySection.set(key, [index]);
+    });
+    for (const indexes of bySection.values()) {
+      const ranks = competitionRanks(indexes.map((index) => classTotals[index]!));
+      indexes.forEach((index, i) => {
+        sectionRankByIndex[index] = ranks[i]!;
+      });
+    }
+  }
+
+  return sorted.map((row, index) => {
     const next = [...row];
-    if (classRankCol >= 0) {
-      next[classRankCol] = total == null ? null : 1 + sorted.filter((other) => totalOf(other) > total).length;
-    }
-    if (sectionRankCol >= 0) {
-      const section = sectionOf(row);
-      next[sectionRankCol] =
-        total == null
-          ? null
-          : 1 + sorted.filter((other) => sectionOf(other) === section && totalOf(other) > total).length;
-    }
+    if (classRanks) next[classRankCol] = classRanks[index]!;
+    if (sectionRankByIndex) next[sectionRankCol] = sectionRankByIndex[index]!;
     return next;
   });
 }

@@ -35,8 +35,19 @@ import {
 import { removeRollsFromSchoolData } from "./roster-lifecycle.js";
 import type { SchoolAccountDto } from "./school.service.js";
 import type { TeacherAccountDto } from "./teacher.service.js";
+import { subjectCodeFromHeader } from "../utils/result-columns.js";
 
 const KIND = "students" as const;
+
+/** Results headers use MATHS / SCIENCES; menus use MATHEMATICS / SCIENCE — match both. */
+function canonicalSubject(label: string) {
+  const trimmed = label.trim();
+  return subjectCodeFromHeader(trimmed) ?? trimmed.toUpperCase();
+}
+
+function sameSubject(a: string, b: string) {
+  return canonicalSubject(a) === canonicalSubject(b);
+}
 
 export type StudentDto = {
   id: string;
@@ -799,9 +810,15 @@ export async function getStudentReportCardPdf(
       logos,
     );
   } else {
-    const labels = [
-      ...new Set(tests.flatMap((test) => test.subjects.map((row) => row.label))),
-    ].filter((label) => !wanted || label.toUpperCase() === wanted);
+    // Dedupe MATHS↔MATHEMATICS (and SCIENCES↔SCIENCE) so one menu subject maps to marks.
+    const byCanonical = new Map<string, string>();
+    for (const label of tests.flatMap((test) => test.subjects.map((row) => row.label))) {
+      const code = canonicalSubject(label);
+      if (!code || byCanonical.has(code)) continue;
+      if (wanted && code !== canonicalSubject(wanted)) continue;
+      byCanonical.set(code, wanted && code === canonicalSubject(wanted) ? wanted : label);
+    }
+    const labels = [...byCanonical.values()];
     if (!labels.length) {
       throw new AppError(
         404,
@@ -810,7 +827,7 @@ export async function getStudentReportCardPdf(
     }
     const subjectRows = labels.map((label) => {
       const scores = tests.map((test) => {
-        const row = test.subjects.find((entry) => entry.label === label);
+        const row = test.subjects.find((entry) => sameSubject(entry.label, label));
         return {
           marks: row?.marks ?? null,
           max: row?.max ?? null,

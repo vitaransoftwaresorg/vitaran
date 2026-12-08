@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  ClipboardList,
   GraduationCap,
   KeyRound,
   LayoutDashboard,
@@ -40,6 +41,7 @@ export const schoolNavGroups: SchoolNavGroup[] = [
       { title: "Resources", href: "/school/resources", icon: BookOpen },
       { title: "Answer Keys", href: "/school/answer-keys", icon: KeyRound },
       { title: "Results and Ranks", href: "/school/results", icon: Trophy },
+      { title: "Subject Reports", href: "/school/subject-reports", icon: ClipboardList },
       { title: "OMR Scan", href: "/school/omr-scan", icon: ScanLine },
     ],
   },
@@ -75,6 +77,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   resources: "Resources",
   "answer-keys": "Answer Keys",
   results: "Results and Ranks",
+  "subject-reports": "Subject Reports",
   "omr-scan": "OMR Scan",
 };
 
@@ -116,6 +119,11 @@ export function getSchoolParentHref(pathname: string, search = ""): string | nul
   if (pathname === "/school/students") {
     const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
     if (params.has("class") || params.has("section")) return "/school/students";
+    return dashboard;
+  }
+  if (pathname === "/school/subject-reports") {
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    if (params.has("class")) return "/school/subject-reports";
     return dashboard;
   }
 

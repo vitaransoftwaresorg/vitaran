@@ -86,9 +86,13 @@ export function LiveAnswerKeyViewer({ role, answerKey }: LiveAnswerKeyViewerProp
             </p>
             {!current.published ? (
               <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-                Not Published
+                Not published — waiting on admin
               </span>
-            ) : null}
+            ) : (
+              <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
+                Published
+              </span>
+            )}
             {openCount > 0 ? (
               <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
                 {openCount} open

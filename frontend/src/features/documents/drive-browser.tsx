@@ -26,6 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { silenceLive } from "@/features/live/silence";
 import { useResetOnScopeChange } from "@/hooks/use-reset-on-scope-change";
 import { cn } from "@/lib/utils";
 import type { DeleteResult } from "@/types/document";
@@ -53,6 +54,15 @@ export type DriveItem = {
   published?: boolean;
   publishLabel?: string;
   onPublish?: (published: boolean) => Promise<DeleteResult>;
+  /** Toast / status copy when toggling publish (e.g. platform vs school answer key). */
+  publishMessages?: {
+    on: string;
+    off: string;
+    statusOn?: string;
+    statusOff?: string;
+    menuOn?: string;
+    menuOff?: string;
+  };
   /** Opens a confirm alert, then permanently removes this file. */
   onDelete?: () => Promise<DeleteResult>;
   deleteNoun?: string;
@@ -357,8 +367,12 @@ function RowOpen({
     return (
       <Link
         href={item.href}
+        prefetch
         className={cn("min-w-0", className)}
-        onClick={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          silenceLive(2_500);
+        }}
       >
         {children}
       </Link>
@@ -511,6 +525,7 @@ function RowActions({ item }: { item: DriveItem }) {
             published={item.published ?? false}
             label={item.publishLabel ?? item.name}
             onToggle={item.onPublish}
+            messages={item.publishMessages}
           />
         </span>
       ) : null}
@@ -562,7 +577,9 @@ function RowActions({ item }: { item: DriveItem }) {
                   void item.onPublish?.(!(item.published ?? false));
                 }}
               >
-                {item.published ? "Hide from schools" : "Publish to schools"}
+                {item.published
+                  ? (item.publishMessages?.menuOff ?? "Hide from schools")
+                  : (item.publishMessages?.menuOn ?? "Publish to schools")}
               </DropdownMenuItem>
             </>
           ) : null}

@@ -55,9 +55,17 @@ export function listSchoolRolls(schoolId: string) {
   });
 }
 
-export function listSchoolRoster(schoolId: string) {
+export function listSchoolRoster(
+  schoolId: string,
+  opts?: { classLevel?: number; programCode?: string | null },
+) {
   return prisma.student.findMany({
-    where: { schoolId, status: StudentStatus.ACTIVE },
+    where: {
+      schoolId,
+      status: StudentStatus.ACTIVE,
+      ...(opts?.classLevel != null ? { classLevel: opts.classLevel } : {}),
+      ...(opts?.programCode ? { program: { code: opts.programCode } } : {}),
+    },
     select: {
       name: true,
       rollNo: true,

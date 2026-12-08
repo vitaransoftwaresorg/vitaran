@@ -30,7 +30,6 @@ const SIDEBAR_STATE_COOKIE = "school_sidebar_state";
 const HO_SIDEBAR_STATE_COOKIE = "head_office_sidebar_state";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 0;
 
 export default async function SchoolPanelLayout({
   children,

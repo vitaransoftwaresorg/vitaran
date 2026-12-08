@@ -27,7 +27,7 @@ export default async function ResultPage({ params, searchParams }: PageProps<"/a
   // Layout LiveRefresh keeps this page in sync across admin / school / teacher.
   return (
     <PortalResultSetView
-      key={`${resultSet.id}:${sheet.classLevel}:${scans.length}`}
+      key={`${resultSet.id}:${sheet.classLevel}`}
       resultSet={resultSet}
       sheet={sheet}
       scans={scans}

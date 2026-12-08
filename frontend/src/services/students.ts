@@ -4,6 +4,7 @@ import { ApiError } from "@/services/api-client";
 import { adminApi, adminFetch } from "@/services/admin-api";
 import { schoolApi, schoolFetch } from "@/services/school-api";
 import { teacherApi, teacherFetch } from "@/services/teacher-api";
+import type { SubjectReport } from "@/types/subject-report";
 import type {
   CreateStudentInput,
   CreateStudentsBulkInput,
@@ -116,12 +117,20 @@ export async function listAllAdminSchoolStudents(
 ) {
   const pageSize = 500;
   const first = await listAdminSchoolStudents(schoolId, { ...params, page: 1, pageSize });
-  const items = [...first.items];
   const totalPages = first.pagination.totalPages;
-  for (let page = 2; page <= totalPages; page += 1) {
-    const next = await listAdminSchoolStudents(schoolId, { ...params, page, pageSize });
-    items.push(...next.items);
-  }
+  const rest =
+    totalPages > 1
+      ? await Promise.all(
+          Array.from({ length: totalPages - 1 }, (_, index) =>
+            listAdminSchoolStudents(schoolId, {
+              ...params,
+              page: index + 2,
+              pageSize,
+            }),
+          ),
+        )
+      : [];
+  const items = [...first.items, ...rest.flatMap((page) => page.items)];
   return {
     items,
     pagination: {
@@ -387,4 +396,30 @@ export function fetchSchoolStudentProfilesPdf(ids: string) {
 
 export function fetchTeacherStudentProfilesPdf(ids: string) {
   return teacherFetch(`/teacher/students/profiles/pdf?ids=${encodeURIComponent(ids)}`);
+}
+
+type SubjectReportParams = {
+  schoolId?: string;
+  classLevel: number;
+  sectionId?: string;
+};
+
+function subjectReportQuery(params: SubjectReportParams) {
+  const search = new URLSearchParams();
+  search.set("classLevel", String(params.classLevel));
+  if (params.schoolId) search.set("schoolId", params.schoolId);
+  if (params.sectionId) search.set("sectionId", params.sectionId);
+  return `?${search}`;
+}
+
+export function getAdminSubjectReport(params: SubjectReportParams) {
+  return adminApi<SubjectReport>(`/students/subject-report${subjectReportQuery(params)}`);
+}
+
+export function getSchoolSubjectReport(params: SubjectReportParams) {
+  return schoolApi<SubjectReport>(`/school/students/subject-report${subjectReportQuery(params)}`);
+}
+
+export function getTeacherSubjectReport(params: SubjectReportParams) {
+  return teacherApi<SubjectReport>(`/teacher/students/subject-report${subjectReportQuery(params)}`);
 }

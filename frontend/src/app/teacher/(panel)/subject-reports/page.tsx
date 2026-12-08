@@ -1,0 +1,83 @@
+import type { Metadata } from "next";
+import { PageHeader } from "@/features/admin/page-header";
+import { verifyTeacherSession } from "@/features/teacher-auth/session";
+import { TEACHER_SUBJECT_REPORTS_PATH } from "@/features/subject-reports/constants";
+import { SubjectReportsDrive } from "@/features/subject-reports/subject-reports-drive";
+import { listTeacherClassOrganization } from "@/services/sections";
+import { getTeacherSubjectReport, listTeacherStudents } from "@/services/students";
+import type { ClassOrganization } from "@/types/section";
+
+export const metadata: Metadata = { title: "Subject Reports" };
+
+function first(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+/** Keep only classes this teacher is assigned to (subject or class teacher). */
+function assignedOrganization(
+  organization: ClassOrganization,
+  classLevels: Set<number>,
+): ClassOrganization {
+  return {
+    ...organization,
+    sections: organization.sections.filter((row) => classLevels.has(row.classLevel)),
+    wholeClasses: organization.wholeClasses.filter((row) => classLevels.has(row.classLevel)),
+  };
+}
+
+export default async function TeacherSubjectReportsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const query = await searchParams;
+  const classLevelRaw = Number(first(query.class));
+  const classLevel =
+    Number.isInteger(classLevelRaw) && classLevelRaw >= 1 && classLevelRaw <= 12
+      ? classLevelRaw
+      : undefined;
+
+  const teacher = await verifyTeacherSession();
+  const assignedLevels = new Set<number>([
+    ...teacher.assignments.map((row) => row.classLevel),
+    ...(teacher.classTeacherSections ?? []).map((row) => row.classLevel),
+  ]);
+  const allowedClass =
+    classLevel != null && assignedLevels.has(classLevel) ? classLevel : undefined;
+
+  const organization = assignedOrganization(
+    await listTeacherClassOrganization(),
+    assignedLevels,
+  );
+  const studentsPage =
+    allowedClass == null
+      ? await listTeacherStudents({ status: "ACTIVE", pageSize: 500 })
+      : null;
+  const report =
+    allowedClass != null ? await getTeacherSubjectReport({ classLevel: allowedClass }) : null;
+
+  return (
+    <div className="w-full space-y-4">
+      <PageHeader
+        title="Subject Reports"
+        description={
+          allowedClass != null
+            ? `Class ${allowedClass} · test percentages and averages`
+            : assignedLevels.size > 0
+              ? "Open one of your assigned classes"
+              : "No classes are assigned to you yet"
+        }
+        count={report?.rows.length}
+      />
+      <SubjectReportsDrive
+        basePath={TEACHER_SUBJECT_REPORTS_PATH}
+        schoolId={teacher.school.id}
+        schoolName={teacher.school.name}
+        classLevel={allowedClass}
+        organization={organization}
+        students={studentsPage?.items ?? []}
+        report={report}
+      />
+    </div>
+  );
+}

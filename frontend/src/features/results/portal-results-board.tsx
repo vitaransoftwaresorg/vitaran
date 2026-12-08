@@ -16,7 +16,7 @@ type PortalResultsBoardProps = {
   description: string;
 };
 
-/** Reloads instantly when admin publishes/hides results — live stream + focus/visibility. */
+/** Reloads when admin publishes/hides results — live stream only (no focus thrash). */
 export function PortalResultsBoard({ role, basePath, description }: PortalResultsBoardProps) {
   const [resultSets, setResultSets] = useState<ResultSet[] | null>(null);
 
@@ -30,20 +30,10 @@ export function PortalResultsBoard({ role, basePath, description }: PortalResult
     })();
   }, [role]);
 
-  useLiveContent("results", reload);
+  useLiveContent("results", reload, undefined, 800);
 
   useEffect(() => {
     reload();
-
-    const onVisible = () => {
-      if (document.visibilityState === "visible") reload();
-    };
-    window.addEventListener("focus", reload);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      window.removeEventListener("focus", reload);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
   }, [reload]);
 
   if (resultSets === null) {

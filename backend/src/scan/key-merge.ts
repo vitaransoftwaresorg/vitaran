@@ -1,6 +1,6 @@
 import { SchoolType } from "../generated/prisma/enums.js";
 import * as answerKeyRepository from "../repositories/answer-key.repository.js";
-import { asAnswers } from "../utils/answer-key-parse.js";
+import { asAnswers, asExplanations } from "../utils/answer-key-parse.js";
 
 type KeyRow = Awaited<ReturnType<typeof answerKeyRepository.findAnswerKeys>>[number];
 
@@ -11,7 +11,7 @@ function keyHasAnswers(key: { answers: unknown }) {
 /**
  * School key answers overlay the platform key for the same questions.
  * Example: Biology filled on the school key, Maths/Physics/Chemistry from platform.
- * Layout / marks / subject ranges stay on the platform key.
+ * Layout / marks / subject ranges stay on the platform key so every question shows.
  */
 export function mergePlatformAndSchoolKey<T extends KeyRow>(platform: T, school: T): T {
   return {
@@ -22,11 +22,17 @@ export function mergePlatformAndSchoolKey<T extends KeyRow>(platform: T, school:
     sectionId: school.sectionId,
     section: school.section,
     type: school.type,
+    testId: school.testId || platform.testId,
+    published: school.published,
+    publishedAt: school.publishedAt ?? platform.publishedAt,
     answers: {
       ...asAnswers(platform.answers),
       ...asAnswers(school.answers),
     },
-    published: school.published || platform.published,
+    explanations: {
+      ...asExplanations(platform.explanations),
+      ...asExplanations(school.explanations),
+    },
   };
 }
 

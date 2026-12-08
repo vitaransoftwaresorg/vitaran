@@ -40,7 +40,7 @@ export default async function TeacherResultDetailPage({
 
   return (
     <PortalResultSetView
-      key={`${resultSet.id}:${sheet.classLevel}:${scans.length}`}
+      key={`${resultSet.id}:${sheet.classLevel}`}
       resultSet={resultSet}
       sheet={sheet}
       scans={scans}

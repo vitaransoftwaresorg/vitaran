@@ -7,7 +7,10 @@ import type {
 } from "../schemas/student.schema.js";
 import type { SchoolAccountDto } from "../services/school.service.js";
 import * as studentService from "../services/student.service.js";
+import * as subjectReportService from "../services/subject-report.service.js";
+import type { SubjectReportQueryInput } from "../schemas/student.schema.js";
 import type { TeacherAccountDto } from "../services/teacher.service.js";
+import { AppError } from "../utils/app-error.js";
 import { sendSuccess } from "../utils/api-response.js";
 import { sendPdf } from "../utils/pdf.js";
 import { StudentStatus } from "../generated/prisma/enums.js";
@@ -362,4 +365,40 @@ export const getStudentProfilesPdf: RequestHandler = async (req, res) => {
 export const getTeacherStudentProfilesPdf: RequestHandler = async (req, res) => {
   const teacher = res.locals.teacher as TeacherAccountDto;
   sendPdf(res, await studentService.getStudentProfilesPdf(profileIds(req), { kind: "teacher", teacher }));
+};
+
+export const getAdminSubjectReport: RequestHandler = async (req, res) => {
+  const query = req.query as unknown as SubjectReportQueryInput;
+  if (!query.schoolId) throw new AppError(400, "schoolId is required");
+  sendSuccess(
+    res,
+    await subjectReportService.getSubjectReport(
+      { schoolId: query.schoolId, classLevel: query.classLevel, sectionId: query.sectionId },
+      { publishedOnly: false },
+    ),
+  );
+};
+
+export const getSchoolSubjectReport: RequestHandler = async (req, res) => {
+  const school = res.locals.school as SchoolAccountDto;
+  const query = req.query as unknown as SubjectReportQueryInput;
+  sendSuccess(
+    res,
+    await subjectReportService.getSubjectReport(
+      { schoolId: school.id, classLevel: query.classLevel, sectionId: query.sectionId },
+      { publishedOnly: true },
+    ),
+  );
+};
+
+export const getTeacherSubjectReport: RequestHandler = async (req, res) => {
+  const teacher = res.locals.teacher as TeacherAccountDto;
+  const query = req.query as unknown as SubjectReportQueryInput;
+  sendSuccess(
+    res,
+    await subjectReportService.getSubjectReport(
+      { schoolId: teacher.school.id, classLevel: query.classLevel, sectionId: query.sectionId },
+      { publishedOnly: true, teacher },
+    ),
+  );
 };

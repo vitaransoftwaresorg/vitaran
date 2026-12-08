@@ -9,8 +9,11 @@ import type {
 } from "@/types/login-diagnose";
 import type { AppSettings, PublicSettings, UpdateAppSettingsInput } from "@/types/settings";
 
+/** Short TTL — layouts hit this on every soft-nav; live settings still update via SSE. */
 export function getPublicSettings() {
-  return apiClient<PublicSettings>("/settings", { cache: "no-store" });
+  return apiClient<PublicSettings>("/settings", {
+    next: { revalidate: 20, tags: ["public-settings"] },
+  });
 }
 
 export function getAdminSettings() {

@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  ClipboardList,
   KeyRound,
   LayoutDashboard,
   ScanLine,
@@ -31,6 +32,7 @@ export const teacherNavGroups: TeacherNavGroup[] = [
       { title: "Resources", href: "/teacher/resources", icon: BookOpen },
       { title: "Answer Keys", href: "/teacher/answer-keys", icon: KeyRound },
       { title: "Results and Ranks", href: "/teacher/results", icon: Trophy },
+      { title: "Subject Reports", href: "/teacher/subject-reports", icon: ClipboardList },
       { title: "OMR Scan", href: "/teacher/omr-scan", icon: ScanLine },
     ],
   },
@@ -59,6 +61,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   answers: "Answer key",
   edit: "Edit",
   results: "Results and Ranks",
+  "subject-reports": "Subject Reports",
   "omr-scan": "OMR Scan",
 };
 
@@ -88,6 +91,11 @@ export function getTeacherBreadcrumbs(pathname: string): TeacherBreadcrumb[] {
 export function getTeacherParentHref(pathname: string, search = ""): string | null {
   const dashboard = "/teacher";
   if (pathname === dashboard) return null;
+  if (pathname === "/teacher/subject-reports") {
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    if (params.has("class")) return "/teacher/subject-reports";
+    return dashboard;
+  }
   if (allItems.some((item) => item.href === pathname)) return dashboard;
   // `/answer-keys/:id` redirects to `/answers`, so Back must skip that stub.
   if (/\/answer-keys\/[^/]+\/answers$/.test(pathname)) return pathname.replace(/\/[^/]+\/answers$/, "");

@@ -28,11 +28,13 @@ import {
   marksForQuestion,
   normalizeKeyTypeRanges,
 } from "@/types/answer-key";
+import { PublishSwitch } from "@/features/documents/publish-switch";
 import {
   deleteAnswerKeyAction,
   getAnswerKeyOmrStatusAction,
   parseAnswerKeyPdfAction,
   saveAnswerKeyAnswersAction,
+  setAnswerKeyPublishedAction,
 } from "./actions";
 import { AnswerKeyConfigDialog } from "./answer-key-config-dialog";
 import { downloadAnswerKeyTemplate, readAnswerKeyExcel } from "./answer-key-excel";
@@ -40,6 +42,7 @@ import { AnswerKeyOptionsTable } from "./answer-key-options-table";
 import { AnswerKeyPdfActions } from "./answer-key-pdf-actions";
 import { ANSWER_KEYS_PATH, SCHOOL_KEYS_PATH } from "./constants";
 import { readAnswerKeysReturnHref } from "./drive-path";
+import { answerKeyPublishKind, answerKeyPublishMessages } from "./publish-copy";
 import { enteredTestId, TEST_ID_LENGTH, TEST_ID_MESSAGE, TEST_ID_PATTERN, testIdDigits } from "./test-id";
 import { TestIdStatus, useTestIdCheck } from "./test-id-status";
 
@@ -384,6 +387,8 @@ export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }:
   const [printedAnswers, setPrintedAnswers] = useState(() => answerKey.printedAnswers ?? {});
   const [omrLocked, setOmrLocked] = useState(false);
   const [omrLockMessage, setOmrLockMessage] = useState<string | null>(null);
+  const [published, setPublished] = useState(() => Boolean(answerKey.published));
+  const publishCopy = answerKeyPublishMessages(answerKeyPublishKind(answerKey));
   const locked = readOnly || omrLocked;
   const testIdCheck = useTestIdCheck(locked ? "" : testId, answerKey.id);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -718,6 +723,21 @@ export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }:
           <p className="font-medium">{omrLockMessage}</p>
         </div>
       ) : null}
+      {!readOnly ? (
+        <div
+          className={cn(
+            "rounded-xl border px-3.5 py-3 text-sm",
+            published
+              ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+              : "border-amber-200 bg-amber-50 text-amber-950",
+          )}
+        >
+          <p className="font-semibold">
+            {published ? publishCopy.detailOn : publishCopy.detailOff}
+          </p>
+          <p className="mt-1 text-[13px] leading-snug opacity-90">{publishCopy.hint}</p>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {heading ? (
           <h1 className="text-base font-bold text-brand-900 sm:text-lg">{heading}</h1>
@@ -785,9 +805,23 @@ export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }:
           {!locked || !readOnly || Object.keys(answers).length === 0 ? (
             <div className="flex flex-col items-end gap-1 pl-3">
               {Object.keys(answers).length === 0 ? (
-                <span className="text-xs font-medium text-neutral-400">Answers not published yet</span>
+                <span className="text-xs font-medium text-neutral-400">
+                  Save answers, then publish so schools can open this key
+                </span>
               ) : null}
               <div className="flex flex-wrap items-center gap-2">
+                {!readOnly && Object.keys(answers).length > 0 ? (
+                  <PublishSwitch
+                    published={published}
+                    label={heading || "answer key"}
+                    messages={publishCopy}
+                    onToggle={async (next) => {
+                      const result = await setAnswerKeyPublishedAction(answerKey.id, next);
+                      if (result.ok) setPublished(next);
+                      return result;
+                    }}
+                  />
+                ) : null}
                 {!locked ? (
                   <Button type="button" onClick={save} disabled={pending}>
                     {saving ? <Loader2 className="animate-spin" /> : <Save />}

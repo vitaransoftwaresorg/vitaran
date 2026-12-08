@@ -145,3 +145,12 @@ export type CreateStudentInput = z.infer<typeof createStudentSchema>;
 export type CreateStudentsBulkInput = z.infer<typeof createStudentsBulkSchema>;
 export type UpdateStudentInput = z.infer<typeof updateStudentSchema>;
 export type ListStudentsQuery = z.infer<typeof listStudentsQuerySchema>;
+
+/** Class subject-report matrix (students × tests). */
+export const subjectReportQuerySchema = z.object({
+  schoolId: z.uuid().optional(),
+  classLevel: z.coerce.number().int().min(1).max(12),
+  sectionId: z.uuid().optional(),
+});
+
+export type SubjectReportQueryInput = z.infer<typeof subjectReportQuerySchema>;

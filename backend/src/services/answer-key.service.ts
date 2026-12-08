@@ -24,6 +24,7 @@ import {
   parseAnswerKeyPdf,
   type ParsedAnswerKey,
 } from "../utils/answer-key-parse.js";
+import { findPlatformKeyFor, mergePlatformAndSchoolKey } from "../scan/key-merge.js";
 import { isOmrEvaluationActiveForTestId } from "../scan/service.js";
 import { isRegradeRunningForKey, regradeScansForKey, scoringFingerprint } from "../scan/regrade.js";
 import { AppError } from "../utils/app-error.js";
@@ -31,7 +32,7 @@ import { notifyContentChanged } from "../utils/content-events.js";
 import { downloadFileName } from "../utils/download-file-name.js";
 import { enteredTestId } from "../utils/test-id.js";
 import { renderAnswerKeyPdf } from "./answer-key.pdf.js";
-import { buildAnswerKeyAccessFilter, type ContentActor } from "./content-access.js";
+import { buildAnswerKeyAccessFilter, contentSchool, type ContentActor } from "./content-access.js";
 import { getObject } from "./object-storage.js";
 import { loadVitaranLogo } from "./rank-card.render.js";
 import { toSchoolRef, type SchoolAccountDto } from "./school.service.js";
@@ -822,15 +823,80 @@ export async function ensureSchoolSectionKey(input: {
   return answerKeyDto(await promoteEmptyDraftCorrectMarks(created));
 }
 
+/** School override with answers filled — empty drafts do not hide the platform key. */
+function schoolKeyHasAnswers(row: AnswerKeySummary) {
+  return Object.keys(asAnswers(row.answers)).length > 0;
+}
+
+/**
+ * Regular schools see platform keys plus their own overrides. When a school key
+ * with answers exists for the same test/class (or the same test ID), hide the
+ * platform key so school and teacher portals only show the school version.
+ */
+function preferSchoolKeysOverPlatform(
+  rows: AnswerKeySummary[],
+  schoolId: string,
+): AnswerKeySummary[] {
+  const schoolSlots = new Set<string>();
+  const schoolTestIds = new Set<string>();
+  for (const row of rows) {
+    if (row.schoolId !== schoolId || !schoolKeyHasAnswers(row)) continue;
+    schoolSlots.add(`${row.programCode}:${row.testNumber}:${row.classLevel}`);
+    const testId = enteredTestId(row.testId);
+    if (testId) schoolTestIds.add(testId.toLowerCase());
+  }
+  return rows.filter((row) => {
+    // Empty school-key drafts stay admin-only; portals keep the platform key until
+    // the school key has answers.
+    if (row.schoolId === schoolId && !schoolKeyHasAnswers(row)) return false;
+    if (row.schoolId) return true;
+    if (schoolSlots.size === 0 && schoolTestIds.size === 0) return true;
+    const slot = `${row.programCode}:${row.testNumber}:${row.classLevel}`;
+    if (schoolSlots.has(slot)) return false;
+    const testId = enteredTestId(row.testId);
+    return !(testId && schoolTestIds.has(testId.toLowerCase()));
+  });
+}
+
+type PlatformKey = NonNullable<Awaited<ReturnType<typeof findPlatformKeyFor>>>;
+
+/** School/teacher view: fill missing questions from the platform key. */
+async function overlayPlatformAnswers<T extends AnswerKeySummary | AnswerKeyDetail>(
+  row: T,
+  cache?: Map<string, PlatformKey | null>,
+): Promise<T> {
+  if (!row.schoolId) return row;
+  const cacheKey = `${row.testId ?? ""}|${row.classLevel}|${row.programCode ?? ""}`;
+  let platform: PlatformKey | null | undefined = cache?.get(cacheKey);
+  if (platform === undefined) {
+    platform = await findPlatformKeyFor(row);
+    cache?.set(cacheKey, platform);
+  }
+  if (!platform) return row;
+  return mergePlatformAndSchoolKey(platform, row) as T;
+}
+
 export async function listVisibleAnswerKeys(actor: ContentActor) {
-  return answerKeyDtos(
-    await answerKeyRepository.findAnswerKeys(await buildAnswerKeyAccessFilter(actor)),
-    true,
+  const school = contentSchool(actor);
+  const rows = await answerKeyRepository.findAnswerKeys(await buildAnswerKeyAccessFilter(actor));
+  const visible =
+    school.type === SchoolType.REGULAR
+      ? preferSchoolKeysOverPlatform(rows, school.id)
+      : rows;
+  const platformCache = new Map<string, PlatformKey | null>();
+  const merged = await Promise.all(
+    visible.map((row) => overlayPlatformAnswers(row, platformCache)),
   );
+  return answerKeyDtos(merged, true);
 }
 
 export async function countVisibleAnswerKeys(actor: ContentActor) {
-  return answerKeyRepository.countAnswerKeys(await buildAnswerKeyAccessFilter(actor));
+  const school = contentSchool(actor);
+  if (school.type !== SchoolType.REGULAR) {
+    return answerKeyRepository.countAnswerKeys(await buildAnswerKeyAccessFilter(actor));
+  }
+  const rows = await answerKeyRepository.findAnswerKeys(await buildAnswerKeyAccessFilter(actor));
+  return preferSchoolKeysOverPlatform(rows, school.id).length;
 }
 
 /** @deprecated Prefer listVisibleAnswerKeys with a ContentActor. */
@@ -985,11 +1051,12 @@ export async function saveAnswerKeyAnswers(id: string, input: SaveAnswerKeyAnswe
 
 /** Branded, printable answer key with Vitaran and the viewer's school logo. */
 export async function getAnswerKeyPdf(id: string, actor: ContentActor) {
-  const row = await answerKeyRepository.findVisibleAnswerKey(
+  const found = await answerKeyRepository.findVisibleAnswerKey(
     id,
     await buildAnswerKeyAccessFilter(actor),
   );
-  if (!row) throw new AppError(404, "Answer key not found");
+  if (!found) throw new AppError(404, "Answer key not found");
+  const row = await overlayPlatformAnswers(found);
   const answers = asAnswers(row.answers);
   if (Object.keys(answers).length === 0) throw new AppError(404, "No answers published for this test yet");
 
@@ -1031,9 +1098,10 @@ export async function getVisibleAnswerKey(id: string, actor: ContentActor) {
     id,
     await buildAnswerKeyAccessFilter(actor),
   );
-  const row = found ? await promoteEmptyDraftCorrectMarks(found) : found;
-  if (!row) throw new AppError(404, "Answer key not found");
-  return answerKeyDto(row);
+  const promoted = found ? await promoteEmptyDraftCorrectMarks(found) : found;
+  if (!promoted) throw new AppError(404, "Answer key not found");
+  // School/teacher see the full paper: platform answers + school overrides.
+  return answerKeyDto(await overlayPlatformAnswers(promoted));
 }
 
 /** Public site: list regular answer keys (unpublished shown as Not Published, not openable). */

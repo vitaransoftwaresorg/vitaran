@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   MessageSquareWarning,
   ScanLine,
+  ClipboardList,
   School,
   Settings,
   Trophy,
@@ -52,6 +53,7 @@ export const adminNavGroups: AdminNavGroup[] = [
       { title: "School Keys", href: "/admin/school-keys", icon: KeySquare },
       { title: "Key Objections", href: "/admin/objections", icon: MessageSquareWarning },
       { title: "Results and Ranks", href: "/admin/results", icon: Trophy },
+      { title: "Subject Reports", href: "/admin/subject-reports", icon: ClipboardList },
       { title: "OMR Scan", href: "/admin/omr-scan", icon: ScanLine },
     ],
   },
@@ -122,6 +124,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   objections: "Key Objections",
   upload: "Upload",
   results: "Results and Ranks",
+  "subject-reports": "Subject Reports",
   "omr-scan": "OMR Scan",
   classes: "Classes",
   students: "Students",
@@ -263,6 +266,16 @@ export function getAdminParentHref(pathname: string, search = ""): string | null
   }
   if (pathname === "/admin/answer-keys" || pathname === "/admin/results") {
     return adminDriveParentHref(pathname, search);
+  }
+  if (pathname === "/admin/subject-reports") {
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    if (params.has("class")) {
+      params.delete("class");
+      const query = params.toString();
+      return query ? `/admin/subject-reports?${query}` : "/admin/subject-reports";
+    }
+    if (params.has("school")) return "/admin/subject-reports";
+    return "/admin";
   }
   if (pathname === "/admin/school-keys") {
     const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);

@@ -24,7 +24,6 @@ const TEACHER_NAV_ROOTS = teacherNavGroups.flatMap((group) =>
 const SIDEBAR_STATE_COOKIE = "teacher_sidebar_state";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 0;
 
 export default async function TeacherPanelLayout({
   children,

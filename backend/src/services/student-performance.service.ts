@@ -1,7 +1,15 @@
 import { prisma } from "../config/database.js";
 import * as programRepository from "../repositories/program.repository.js";
 import type { CellValue } from "../utils/excel.js";
-import { columnRole, foldRoll, maxFromLabel, numberCell, recomputeSheet, withRankColumns } from "../utils/result-columns.js";
+import {
+  columnRole,
+  foldRoll,
+  maxFromLabel,
+  numberCell,
+  recomputeSheet,
+  subjectCodeFromHeader,
+  withRankColumns,
+} from "../utils/result-columns.js";
 
 export type StudentTestResult = {
   resultSetId: string;
@@ -26,11 +34,14 @@ export type StudentTestResult = {
   sectionRank: number | null;
 };
 
-const subjectLabel = (column: string) =>
-  column
+/** Prefer MATHEMATICS over MATHS so report menus and sheet headers match. */
+const subjectLabel = (column: string) => {
+  const stripped = column
     .replace(/\s*\(.*\)\s*$/, "")
     .trim()
     .toUpperCase();
+  return subjectCodeFromHeader(column) ?? stripped;
+};
 const percentOf = (marks: number | null, max: number | null) =>
   marks != null && max ? Math.round((marks / max) * 10000) / 100 : null;
 

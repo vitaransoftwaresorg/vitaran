@@ -23,14 +23,38 @@ type PortalAnswerKeysDriveProps = {
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
+/**
+ * When a school key has answers for a class/test, drop the platform key so the
+ * portal never lists both for the same class.
+ */
+function preferSchoolKeys(documents: AnswerKey[]): AnswerKey[] {
+  const slots = new Set<string>();
+  const testIds = new Set<string>();
+  for (const doc of documents) {
+    if (!doc.school || !(doc.answerCount ?? 0)) continue;
+    slots.add(`${doc.program}:${doc.testNumber}:${doc.classLevel}`);
+    const testId = doc.testId?.trim().toLowerCase();
+    if (testId) testIds.add(testId);
+  }
+  return documents.filter((doc) => {
+    if (doc.school && !(doc.answerCount ?? 0)) return false;
+    if (doc.school) return true;
+    const slot = `${doc.program}:${doc.testNumber}:${doc.classLevel}`;
+    if (slots.has(slot)) return false;
+    const testId = doc.testId?.trim().toLowerCase();
+    return !(testId && testIds.has(testId));
+  });
+}
+
 /** School / teacher answer keys as a read-only drive: program → test → one key per class. */
 export function PortalAnswerKeysDrive({
   programIds,
   programNames,
   ownerLabel,
-  documents,
+  documents: rawDocuments,
   basePath,
 }: PortalAnswerKeysDriveProps) {
+  const documents = preferSchoolKeys(rawDocuments);
   const params = useSearchParams();
   const programs = portalPrograms(tabProgramIds(programIds, ownerLabel), programNames).map((program) =>
     ownerLabel && isRegularCatalog(program.id) ? { ...program, title: ownerLabel } : program,
@@ -89,7 +113,7 @@ export function PortalAnswerKeysDrive({
       href: live ? view : undefined,
       blockedMessage: live
         ? undefined
-        : "Not Published. This answer key will open here once the admin publishes it.",
+        : "Not published yet. An admin must publish this answer key before your school can open it.",
       testId: doc.testId?.trim() ?? "",
       detail: detailParts.join(" · "),
       modified: live
@@ -161,7 +185,6 @@ export function PortalAnswerKeysDrive({
 
   return (
     <DriveBrowser
-      key={[program?.id ?? "all", testNumber ?? "tests"].join(":")}
       breadcrumbs={breadcrumbs}
       items={items}
       searchItems={searchItems}

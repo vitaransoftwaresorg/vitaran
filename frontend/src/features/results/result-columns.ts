@@ -22,6 +22,9 @@ const foldLabel = (label: string) => label.replaceAll("\n", " ").replace(/\s+/g,
 
 export const foldRoll = (value: ResultCell | undefined) =>
   String(value ?? "").trim().toUpperCase().replace(/\s+/g, "");
+/** Collapse name spacing/case so OMR walk-ins can match the roster student. */
+export const foldName = (value: ResultCell | undefined) =>
+  String(value ?? "").replaceAll("\n", " ").replace(/\s+/g, " ").trim().toLowerCase();
 
 /** Require the M suffix so "(100)" on unrelated labels is not treated as marks. */
 export function maxFromLabel(label: string) {
@@ -50,6 +53,27 @@ export function ensureSerialColumn(columns: string[], rows: ResultCell[][]) {
     columns: ["S.No", ...columns],
     rows: rows.map((row, position) => [position + 1, ...row]),
   };
+}
+
+/**
+ * Ensure Section Rank + Overall Rank exist (admin / school / teacher results).
+ * Fills ranks from totals when the column was missing on the stored sheet.
+ */
+export function ensureRankColumns(columns: string[], rows: ResultCell[][], classLevel: number) {
+  const withSerial = ensureSerialColumn(columns, rows);
+  let next = [...withSerial.columns];
+  let padded = withSerial.rows.map((row) => next.map((_, index) => row[index] ?? null));
+  const roles = next.map(columnRole);
+  const suffix = [
+    ...(roles.includes("sectionRank") ? [] : ["Section Rank"]),
+    ...(roles.includes("classRank") ? [] : ["Overall Rank"]),
+  ];
+  if (suffix.length === 0 || !roles.includes("total")) {
+    return { columns: next, rows: computeRows(next, padded, classLevel) };
+  }
+  next = [...next, ...suffix];
+  padded = padded.map((row) => [...row, ...suffix.map(() => null)]);
+  return { columns: next, rows: computeRows(next, padded, classLevel) };
 }
 
 export function columnRole(label: string): ColumnRole {
@@ -124,7 +148,6 @@ export function computeRows(columns: string[], rows: ResultCell[][], classLevel:
   });
   if (totalCol < 0) return filled;
 
-  const totalOf = (row: ResultCell[]) => numberCell(row[totalCol]) ?? -Infinity;
   const sectionOf = (row: ResultCell[]) => {
     if (sectionCol >= 0) return displaySectionName(String(row[sectionCol] ?? ""));
     if (classCol >= 0) {
@@ -132,19 +155,49 @@ export function computeRows(columns: string[], rows: ResultCell[][], classLevel:
     }
     return displaySectionName(null);
   };
-  return filled.map((row) => {
-    const total = numberCell(row[totalCol]);
+
+  /** Competition rank: 1 + count of strictly higher totals (O(n log n), not O(n²)). */
+  const competitionRanks = (totals: Array<number | null>): Array<number | null> => {
+    const counts = new Map<number, number>();
+    for (const total of totals) {
+      if (total == null) continue;
+      counts.set(total, (counts.get(total) ?? 0) + 1);
+    }
+    const ordered = [...counts.keys()].sort((a, b) => b - a);
+    const better = new Map<number, number>();
+    let seen = 0;
+    for (const total of ordered) {
+      better.set(total, seen);
+      seen += counts.get(total) ?? 0;
+    }
+    return totals.map((total) => (total == null ? null : (better.get(total) ?? 0) + 1));
+  };
+
+  const classTotals = filled.map((row) => numberCell(row[totalCol]));
+  const classRanks = classRankCol >= 0 ? competitionRanks(classTotals) : null;
+
+  const sectionRanks: Array<number | null> | null =
+    sectionRankCol >= 0 ? new Array(filled.length).fill(null) : null;
+  if (sectionRanks) {
+    const bySection = new Map<string, number[]>();
+    filled.forEach((row, index) => {
+      const key = sectionOf(row);
+      const list = bySection.get(key);
+      if (list) list.push(index);
+      else bySection.set(key, [index]);
+    });
+    for (const indexes of bySection.values()) {
+      const ranks = competitionRanks(indexes.map((index) => classTotals[index]!));
+      indexes.forEach((index, i) => {
+        sectionRanks[index] = ranks[i]!;
+      });
+    }
+  }
+
+  return filled.map((row, index) => {
     const next = [...row];
-    if (classRankCol >= 0) {
-      next[classRankCol] = total == null ? null : 1 + filled.filter((other) => totalOf(other) > total).length;
-    }
-    if (sectionRankCol >= 0) {
-      const section = sectionOf(row);
-      next[sectionRankCol] =
-        total == null
-          ? null
-          : 1 + filled.filter((other) => sectionOf(other) === section && totalOf(other) > total).length;
-    }
+    if (classRanks) next[classRankCol] = classRanks[index]!;
+    if (sectionRanks) next[sectionRankCol] = sectionRanks[index]!;
     return next;
   });
 }

@@ -37,6 +37,9 @@ import {
   getTeacherStudentsReportCardsPdf,
   getAdminSchoolStudentCounts,
   getSchoolStudentCounts,
+  getAdminSubjectReport,
+  getSchoolSubjectReport,
+  getTeacherSubjectReport,
   listAdminSchoolStudents,
   listAdminStudents,
   listStudents,
@@ -52,6 +55,7 @@ import {
   createStudentSchema,
   createStudentsBulkSchema,
   listStudentsQuerySchema,
+  subjectReportQuerySchema,
   setStudentStatusSchema,
   classReportCardsQuerySchema,
   studentIdParamsSchema,
@@ -71,6 +75,11 @@ const schoolStudentParams = z.object({ schoolId: z.uuid(), id: z.uuid() });
 export const schoolStudentRouter = Router();
 schoolStudentRouter.use(requireSchool);
 schoolStudentRouter.get("/counts", getSchoolStudentCounts);
+schoolStudentRouter.get(
+  "/subject-report",
+  validate(subjectReportQuerySchema, "query"),
+  getSchoolSubjectReport,
+);
 schoolStudentRouter.get("/", validate(listStudentsQuerySchema, "query"), listStudents);
 schoolStudentRouter.post("/", validate(createStudentSchema), createStudent);
 schoolStudentRouter.post("/bulk", validate(createStudentsBulkSchema), createStudentsBulk);
@@ -163,6 +172,11 @@ adminSchoolStudentRouter.delete(
 export const adminStudentRouter = Router();
 adminStudentRouter.use(requireAdmin);
 adminStudentRouter.get("/", validate(listStudentsQuerySchema, "query"), listAdminStudents);
+adminStudentRouter.get(
+  "/subject-report",
+  validate(subjectReportQuerySchema, "query"),
+  getAdminSubjectReport,
+);
 adminStudentRouter.get("/profiles/pdf", validateProfileIds, getAdminStudentProfilesPdf);
 adminStudentRouter.get("/report-cards", validateClassReportCards, getAdminStudentsReportCardsPdf);
 adminStudentRouter.get("/:id", validateStudentId, getAdminStudent);
@@ -178,6 +192,11 @@ export const teacherStudentRouter = Router();
 teacherStudentRouter.use(requireTeacher);
 teacherStudentRouter.get("/dashboard", getTeacherDashboard);
 teacherStudentRouter.get("/", validate(listStudentsQuerySchema, "query"), listTeacherStudents);
+teacherStudentRouter.get(
+  "/subject-report",
+  validate(subjectReportQuerySchema, "query"),
+  getTeacherSubjectReport,
+);
 teacherStudentRouter.get("/profiles/pdf", validateProfileIds, getTeacherStudentProfilesPdf);
 teacherStudentRouter.get("/report-cards", validateClassReportCards, getTeacherStudentsReportCardsPdf);
 teacherStudentRouter.get("/:id", validateStudentId, getTeacherStudent);

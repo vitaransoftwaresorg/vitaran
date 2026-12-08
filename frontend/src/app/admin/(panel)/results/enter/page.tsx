@@ -26,7 +26,7 @@ const FALLBACK_COLUMNS = [
   "Total Marks (300M)",
   "Percentage",
   "Section Rank",
-  "Class Rank",
+  "Overall Rank",
 ];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -75,14 +75,12 @@ export default async function AdminResultEnterPage({
       ? undefined
       : program);
 
-  // Same ACTIVE class roster as Students — not seats/strength, not a results-only list.
+  // Same ACTIVE class roster as Students — scoped to this result’s program so multi-program
+  // schools don’t list every program’s students in one class sheet.
   // When nav opens a section row (different Test ID / program), only that section’s students.
-  const studentPage = await listAllAdminSchoolStudents(schoolId, {
-    classLevel,
-    status: "ACTIVE",
-    ...(sectionId ? { sectionId } : {}),
-  });
-
+  const programId = effectiveProgram
+    ? programs.find((item) => item.code === effectiveProgram)?.id
+    : undefined;
   const resultSet =
     resultSets.find((item) => {
       if (item.school.id !== schoolId || item.testNumber !== testNumber) return false;
@@ -96,10 +94,17 @@ export default async function AdminResultEnterPage({
       return true;
     }) ?? null;
 
-  const [sheet, template, scans, schoolTests] = await Promise.all([
+  // Roster + sheet/scans/tests in parallel — was a waterfall that made enter feel slow.
+  const [studentPageRaw, sheet, template, scans, schoolTests] = await Promise.all([
+    listAllAdminSchoolStudents(schoolId, {
+      classLevel,
+      status: "ACTIVE",
+      ...(programId ? { programId } : {}),
+      ...(sectionId ? { sectionId } : {}),
+    }),
     resultSet?.classes.some((item) => item.classLevel === classLevel)
       ? getResultSheet(resultSet.id, classLevel)
-      : null,
+      : Promise.resolve(null),
     getClassResultTemplate({
       schoolId,
       program: programFields.program,
@@ -110,6 +115,13 @@ export default async function AdminResultEnterPage({
     listAdminClassScans({ schoolId, testNumber, classLevel, program: effectiveProgram }),
     listSchoolTests(schoolId).catch(() => ({ tests: [], classSlots: [] })),
   ]);
+  const studentPage = {
+    ...studentPageRaw,
+    items:
+      effectiveProgram
+        ? studentPageRaw.items.filter((row) => row.programCode === effectiveProgram)
+        : studentPageRaw.items,
+  };
 
   const path: DrivePath & { schoolId: string; testNumber: number; classLevel: number } = {
     program: effectiveProgram,
@@ -170,7 +182,9 @@ export default async function AdminResultEnterPage({
 
   return (
     <ClassResultsBoard
-      key={`${resultSet?.id ?? "new"}:${path.classLevel}:${scans.length}:${scans.at(-1)?.updatedAt ?? ""}:${studentPage.items.length}:${classTestId ?? ""}`}
+      // Stable key — scan/student count in the key remounted the whole board on every
+      // LiveRefresh and wiped in-progress typing (felt like lag / freezes).
+      key={`${resultSet?.id ?? "new"}:${path.classLevel}:${classTestId ?? ""}:${sectionId ?? ""}`}
       students={studentPage.items}
       columns={template.columns}
       sheet={sheet}

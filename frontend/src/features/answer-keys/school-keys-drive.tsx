@@ -11,9 +11,10 @@ import type { AnswerKey } from "@/types/answer-key";
 import type { ClassOrganization } from "@/types/section";
 import type { SchoolOption } from "@/types/school";
 import { rememberAdminNavLabel } from "@/features/admin/nav-labels";
-import { ensureSchoolSectionKeyAction } from "./actions";
+import { ensureSchoolSectionKeyAction, setAnswerKeyPublishedAction } from "./actions";
 import { SCHOOL_KEYS_PATH } from "./constants";
 import { DRIVE_TESTS, writeAnswerKeysFolderTrail } from "./drive-path";
+import { answerKeyPublishMessages } from "./publish-copy";
 
 export type SchoolKeyBoardItem = {
   platform: AnswerKey;
@@ -261,14 +262,22 @@ export function SchoolKeysDrive({
           };
         }
 
+        const schoolKey = keyRow.schoolKey;
+        const publish = answerKeyPublishMessages("school");
         return {
-          id: `class:${classLevel}`,
+          id: schoolKey.id,
           name: label,
           kind: "file" as const,
           href,
-          detail: `School key · ${keyRow.schoolKey.testId || keyRow.platform.testId}`,
-          testId: keyRow.schoolKey.testId || keyRow.platform.testId || "",
-          modified: keyRow.schoolKey.updatedAt,
+          detail: schoolKey.published
+            ? `School key · Published · ${schoolKey.testId || keyRow.platform.testId}`
+            : `School key · Hidden · ${schoolKey.testId || keyRow.platform.testId}`,
+          testId: schoolKey.testId || keyRow.platform.testId || "",
+          modified: schoolKey.updatedAt,
+          published: schoolKey.published,
+          publishLabel: `Class ${classLevel} school key`,
+          publishMessages: publish,
+          onPublish: setAnswerKeyPublishedAction.bind(null, schoolKey.id),
           actions: [
             { label: "Edit answers", href, icon: "edit" as const },
             { label: "View", href, icon: "view" as const },
@@ -278,7 +287,6 @@ export function SchoolKeysDrive({
 
     return (
       <DriveBrowser
-        key={`school-keys:${school.id}:program:${programCode}:test:${testNumber}`}
         breadcrumbs={[{ label: "School Keys", href: SCHOOL_KEYS_PATH }, ...folderCrumbs]}
         items={classItems}
         emptyText={`No classes for ${programName}. Add them on the school profile.`}
@@ -289,7 +297,6 @@ export function SchoolKeysDrive({
 
   return (
     <DriveBrowser
-      key="school-keys:schools"
       breadcrumbs={[{ label: "School Keys", href: SCHOOL_KEYS_PATH }]}
       items={schools
         .slice()

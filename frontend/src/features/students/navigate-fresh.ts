@@ -1,17 +1,18 @@
 "use client";
 
+import { silenceLive } from "@/features/live/silence";
+
 /**
- * Soft-nav to a roster/results page, then refresh so new students show without a
- * manual reload. `router.push` + immediate `refresh` can still paint a stale
- * soft-nav cache of the destination; a short follow-up refresh fixes that.
+ * Soft-nav to a roster/results page. One delayed refresh is enough for soft-cache
+ * staleness — double refresh made every click feel like a full reload.
  */
 export function navigateFresh(
   router: { push: (href: string) => void; refresh: () => void },
   href: string,
 ) {
+  silenceLive(2_500);
   router.push(href);
-  router.refresh();
   window.setTimeout(() => {
     router.refresh();
-  }, 120);
+  }, 180);
 }

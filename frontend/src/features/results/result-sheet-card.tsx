@@ -23,7 +23,7 @@ import { OmrCell } from "./omr-files";
 import { RankCardCell } from "./rank-card-files";
 import {
   columnRole,
-  ensureSerialColumn,
+  ensureRankColumns,
   foldRoll,
   maxFromLabel,
   numberCell,
@@ -76,7 +76,7 @@ function splitColumns({ columns, rows }: Pick<ResultSheet, "columns" | "rows">) 
 const SHORT_HEADINGS: Partial<Record<NonNullable<ColumnRole>, string>> = {
   roll: "Reg No",
   name: "Student",
-  classRank: "Rank",
+  classRank: "Overall Rank",
   sectionRank: "Sec Rank",
 };
 
@@ -144,7 +144,7 @@ export function ResultSheetCard({
   onStudentClick,
   files,
 }: ResultSheetCardProps) {
-  const numbered = ensureSerialColumn(sheet.columns, sheet.rows);
+  const numbered = ensureRankColumns(sheet.columns, sheet.rows, sheet.classLevel);
   const roles = numbered.columns.map(columnRole);
   const rollCol = roles.indexOf("roll");
   const nameCol = roles.indexOf("name");

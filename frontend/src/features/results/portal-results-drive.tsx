@@ -122,10 +122,17 @@ export function PortalResultsDrive({ resultSets, basePath, schoolCode }: PortalR
     items = testNumbers.map((testNumber) => {
       const sets = resultSets.filter((set) => set.testNumber === testNumber);
       const classes = new Set(sets.flatMap((set) => set.classes.map((row) => row.classLevel)));
-      const students = sets.reduce(
-        (sum, set) => sum + set.classes.reduce((inner, row) => inner + row.rowCount, 0),
-        0,
-      );
+      // One count per class (programs can share a class — don’t sum duplicates).
+      const studentsByClass = new Map<number, number>();
+      for (const set of sets) {
+        for (const row of set.classes) {
+          studentsByClass.set(
+            row.classLevel,
+            Math.max(studentsByClass.get(row.classLevel) ?? 0, row.rowCount),
+          );
+        }
+      }
+      const students = [...studentsByClass.values()].reduce((sum, count) => sum + count, 0);
       const anyLive = sets.some((set) => set.published && set.classes.some((row) => row.published));
       return {
         id: `test:${testNumber}`,
@@ -165,11 +172,6 @@ export function PortalResultsDrive({ resultSets, basePath, schoolCode }: PortalR
 
   return (
     <DriveBrowser
-      key={
-        openTestNumber == null
-          ? `results:${basePath}:tests`
-          : `results:${basePath}:test:${openTestNumber}`
-      }
       breadcrumbs={breadcrumbs}
       items={items}
       searchItems={searchItems}

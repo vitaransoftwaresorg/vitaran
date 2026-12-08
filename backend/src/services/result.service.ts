@@ -23,6 +23,7 @@ import type { CellValue } from "../utils/excel.js";
 import {
   columnRole,
   columnsForExamSubjects,
+  foldName,
   foldRoll,
   forceSubjectPaperMaxes,
   identityCell,
@@ -158,19 +159,22 @@ export async function listResultSets({ limit, testNumber, type, schoolId }: List
   const sets = (await resultRepository.findResultSets(where, limit)).map(toResultSetDto);
   if (!schoolId) return sets;
 
-  // Folder student counts follow the school roster for each class, not leftover sheet rows.
+  // Folder student counts follow the school roster for that class + program, not leftover sheet rows.
   const roster = await studentRepository.listSchoolRoster(schoolId);
-  const byClass = new Map<number, number>();
-  for (const student of roster) {
-    byClass.set(student.classLevel, (byClass.get(student.classLevel) ?? 0) + 1);
-  }
-  return sets.map((set) => ({
-    ...set,
-    classes: set.classes.map((sheet) => ({
-      ...sheet,
-      rowCount: byClass.get(sheet.classLevel) ?? 0,
-    })),
-  }));
+  return sets.map((set) => {
+    const byClass = new Map<number, number>();
+    for (const student of roster) {
+      if (set.program && student.program.code !== set.program) continue;
+      byClass.set(student.classLevel, (byClass.get(student.classLevel) ?? 0) + 1);
+    }
+    return {
+      ...set,
+      classes: set.classes.map((sheet) => ({
+        ...sheet,
+        rowCount: byClass.get(sheet.classLevel) ?? 0,
+      })),
+    };
+  });
 }
 
 export async function getResultStats() {
@@ -587,10 +591,32 @@ export async function recordOmrResult(entry: OmrResultEntry) {
     removeClasses: [],
   });
 
-  // Roster student in a different class — do not write. Unknown roll = walk-in for this class.
-  const onRoster = await studentRepository.findActiveStudentInSchool(entry.schoolId, entry.rollNo);
-  if (onRoster && onRoster.classLevel !== entry.classLevel) {
-    return null;
+  // Blank roll is shared across many students — never treat it as a roster lookup key.
+  const entryRoll = foldRoll(entry.rollNo);
+  const foldedName = foldName(entry.name);
+  const programRoster = (await studentRepository.listSchoolRoster(entry.schoolId)).filter(
+    (student) =>
+      student.classLevel === entry.classLevel &&
+      (!meta.programCode || student.program.code === meta.programCode),
+  );
+
+  // Registered in another class — never write a walk-in clone into this sheet.
+  if (entryRoll) {
+    const elsewhere = await studentRepository.findActiveStudentInSchool(
+      entry.schoolId,
+      entry.rollNo,
+    );
+    if (elsewhere && elsewhere.classLevel !== entry.classLevel) return null;
+  }
+
+  let onRoster = entryRoll
+    ? programRoster.find((student) => foldRoll(student.rollNo) === entryRoll) ?? null
+    : null;
+  // Wrong / blank OMR roll but unique name in this class+program → bind to that student.
+  // Stops “same kid, many walk-in rows” when the bubble mistook the reg number.
+  if (!onRoster && foldedName) {
+    const byName = programRoster.filter((student) => foldName(student.name) === foldedName);
+    if (byName.length === 1) onRoster = byName[0]!;
   }
 
   const { resultSet, sheet } = await findClassSheet(meta, entry.classLevel);
@@ -622,7 +648,24 @@ export async function recordOmrResult(entry: OmrResultEntry) {
       };
 
   const rollCol = roles.indexOf("roll");
-  const at = rollCol >= 0 ? rows.findIndex((row) => foldRoll(row[rollCol]) === foldRoll(entry.rollNo)) : -1;
+  const nameCol = roles.indexOf("name");
+  const boundRoll = foldRoll(who.rollNo);
+  // Prefer roll match; blank / unknown roll reuses an existing same-name walk-in so OMR
+  // retries don’t append the same candidate many times.
+  let at =
+    rollCol >= 0 && boundRoll
+      ? rows.findIndex((row) => foldRoll(row[rollCol]) === boundRoll)
+      : -1;
+  if (at < 0 && rollCol >= 0 && entryRoll && entryRoll !== boundRoll) {
+    at = rows.findIndex((row) => foldRoll(row[rollCol]) === entryRoll);
+  }
+  if (at < 0 && nameCol >= 0 && foldedName) {
+    at = rows.findIndex((row) => {
+      if (foldName(row[nameCol]) !== foldedName) return false;
+      const rowRoll = rollCol >= 0 ? foldRoll(row[rollCol]) : "";
+      return !boundRoll || !rowRoll || rowRoll === boundRoll || rowRoll === entryRoll;
+    });
+  }
   const row: CellValue[] = at >= 0 ? columns.map((_, index) => rows[at]![index] ?? null) : columns.map(() => null);
   roles.forEach((role, index) => {
     const value = identityCell(role, who);
@@ -645,11 +688,10 @@ export async function recordOmrResult(entry: OmrResultEntry) {
   if (at >= 0) rows[at] = row;
   else rows.push(row);
 
-  const roster = await studentRepository.listSchoolRoster(entry.schoolId);
   const projected = projectSheetOntoRoster(
     columns,
     rows,
-    roster.map((student) => ({
+    programRoster.map((student) => ({
       rollNo: student.rollNo,
       name: student.name,
       classLevel: student.classLevel,
@@ -802,7 +844,9 @@ export async function assignWalkInResult(
     nextRows.push(assigned);
   }
 
-  const roster = await studentRepository.listSchoolRoster(resultSet.school.id);
+  const roster = (await studentRepository.listSchoolRoster(resultSet.school.id)).filter(
+    (student) => !resultSet.programCode || student.program.code === resultSet.programCode,
+  );
   const projected = projectSheetOntoRoster(
     columns,
     nextRows,
@@ -1067,6 +1111,29 @@ function byRank(columns: string[], rows: CellValue[][]) {
  * Results student list = school roster for this class, then walk-in / unregistered
  * OMR rows (not on the roster) appended at the end.
  */
+/** CLASS cell is "10A" / "10" — require the class number, not a prefix (so 1 ≠ 10). */
+function classCellMatches(text: string, classLevel: number) {
+  const match = text.trim().match(/^(\d{1,2})/);
+  return match ? Number(match[1]) === classLevel : false;
+}
+
+function rowHasMarkCells(row: CellValue[], roles: ReturnType<typeof columnRole>[]) {
+  return roles.some(
+    (role, index) =>
+      (role === "subject" || role === "total") && numberCell(row[index]) != null,
+  );
+}
+
+/** Copy subject/total marks onto a roster row that still has none (OMR name-match recovery). */
+function absorbMarks(target: CellValue[], source: CellValue[], roles: ReturnType<typeof columnRole>[]) {
+  if (!rowHasMarkCells(source, roles) || rowHasMarkCells(target, roles)) return;
+  for (let index = 0; index < roles.length; index += 1) {
+    if (roles[index] === "subject" || roles[index] === "total") {
+      target[index] = source[index] ?? null;
+    }
+  }
+}
+
 function projectSheetOntoRoster(
   columns: string[],
   sheetRows: CellValue[][],
@@ -1080,20 +1147,50 @@ function projectSheetOntoRoster(
 ): CellValue[][] {
   const roles = columns.map(columnRole);
   const rollCol = roles.indexOf("roll");
+  const nameCol = roles.indexOf("name");
   const classCol = roles.indexOf("class");
   const byRoll = new Map<string, CellValue[]>();
-  const blankWalkIns: CellValue[][] = [];
+  // One blank-roll row per name — repeated OMR saves of the same sheet must not stack.
+  const blankByName = new Map<string, CellValue[]>();
+  const blankUnnamed: CellValue[][] = [];
   for (const row of sheetRows) {
     const roll = rollCol >= 0 ? foldRoll(row[rollCol]) : "";
     if (!roll) {
-      blankWalkIns.push(row);
+      const name = nameCol >= 0 ? foldName(row[nameCol]) : "";
+      if (!name) {
+        blankUnnamed.push(row);
+        continue;
+      }
+      const prior = blankByName.get(name);
+      if (!prior || (rowHasMarkCells(row, roles) && !rowHasMarkCells(prior, roles))) {
+        blankByName.set(name, row);
+      }
       continue;
     }
     byRoll.set(roll, row);
   }
 
-  const classRoster = roster.filter((student) => student.classLevel === classLevel);
-  const rosterRolls = new Set(classRoster.map((student) => foldRoll(student.rollNo)));
+  // One roster seat per registration (imports without a unique constraint can duplicate).
+  const seenRosterRolls = new Set<string>();
+  const classRoster = roster.filter((student) => {
+    if (student.classLevel !== classLevel) return false;
+    const roll = foldRoll(student.rollNo);
+    if (!roll) return true;
+    if (seenRosterRolls.has(roll)) return false;
+    seenRosterRolls.add(roll);
+    return true;
+  });
+  const rosterRolls = new Set(
+    classRoster.map((student) => foldRoll(student.rollNo)).filter(Boolean),
+  );
+  const rosterNameIndexes = new Map<string, number[]>();
+  classRoster.forEach((student, index) => {
+    const name = foldName(student.name);
+    if (!name) return;
+    const list = rosterNameIndexes.get(name) ?? [];
+    list.push(index);
+    rosterNameIndexes.set(name, list);
+  });
 
   const rosterRows = classRoster.map((student) => {
     const saved = byRoll.get(foldRoll(student.rollNo));
@@ -1106,21 +1203,42 @@ function projectSheetOntoRoster(
   });
 
   const walkInRows: CellValue[][] = [];
+  const walkInByName = new Map<string, CellValue[]>();
+  const takeWalkInOrAbsorb = (saved: CellValue[]) => {
+    if (classCol >= 0) {
+      const text = String(saved[classCol] ?? "").trim();
+      if (text && !classCellMatches(text, classLevel)) return;
+    }
+    const name = nameCol >= 0 ? foldName(saved[nameCol]) : "";
+    const matches = name ? rosterNameIndexes.get(name) : undefined;
+    // Same person as a unique roster name (wrong/blank OMR roll) → merge, don’t duplicate.
+    if (matches?.length === 1) {
+      absorbMarks(rosterRows[matches[0]!]!, saved, roles);
+      return;
+    }
+    const copy = columns.map((_, index) => saved[index] ?? null);
+    if (!name) {
+      walkInRows.push(copy);
+      return;
+    }
+    // Several wrong regs / blank retries for the same printed name → keep one walk-in.
+    const prior = walkInByName.get(name);
+    if (!prior) {
+      walkInByName.set(name, copy);
+      return;
+    }
+    if (rowHasMarkCells(copy, roles) && !rowHasMarkCells(prior, roles)) {
+      walkInByName.set(name, copy);
+    }
+  };
+
   for (const [roll, saved] of byRoll) {
     if (rosterRolls.has(roll)) continue;
-    if (classCol >= 0) {
-      const text = String(saved[classCol] ?? "").trim();
-      if (text && !text.startsWith(String(classLevel))) continue;
-    }
-    walkInRows.push(columns.map((_, index) => saved[index] ?? null));
+    takeWalkInOrAbsorb(saved);
   }
-  for (const saved of blankWalkIns) {
-    if (classCol >= 0) {
-      const text = String(saved[classCol] ?? "").trim();
-      if (text && !text.startsWith(String(classLevel))) continue;
-    }
-    walkInRows.push(columns.map((_, index) => saved[index] ?? null));
-  }
+  for (const saved of blankByName.values()) takeWalkInOrAbsorb(saved);
+  for (const saved of blankUnnamed) takeWalkInOrAbsorb(saved);
+  walkInRows.push(...walkInByName.values());
 
   const rankedRoster = byRank(columns, recomputeSheet(columns, rosterRows, classLevel));
   if (walkInRows.length === 0) return rankedRoster;
@@ -1186,9 +1304,11 @@ export async function getResultSheet(params: ResultSheetParams, actor?: ContentA
   const schoolId = resultSet?.school.id;
   if (schoolId) {
     const programCode = resultSet?.programCode;
-    const roster = (await studentRepository.listSchoolRoster(schoolId)).filter(
-      (student) => !programCode || student.program.code === programCode,
-    );
+    // Class/program-scoped — full-school roster on every GET made large enter sheets lag.
+    const roster = await studentRepository.listSchoolRoster(schoolId, {
+      classLevel: params.classLevel,
+      programCode,
+    });
     parsedRows = projectSheetOntoRoster(
       parsedColumns,
       parsedRows,
@@ -1200,6 +1320,8 @@ export async function getResultSheet(params: ResultSheetParams, actor?: ContentA
       })),
       params.classLevel,
     );
+    // GET stays read-only — heal writes on every sheet open made data-entry lag.
+    // Dedupe persists on OMR ingest / manual save instead.
   } else {
     parsedRows = byRank(parsedColumns, parsedRows);
   }
@@ -1278,8 +1400,24 @@ export async function listVisibleResultSets(actor: ContentActor) {
       : resultSetVisibleToTeacher(actor.teacher, set),
   );
   if (actor.kind !== "teacher") {
+    const schoolId = actor.kind === "school" ? actor.school.id : null;
+    const roster = schoolId ? await studentRepository.listSchoolRoster(schoolId) : [];
     return visible
-      .map((set) => withActorSheetFilter(toResultSetDto(set), actor, contentSlots))
+      .map((set) => {
+        const dto = withActorSheetFilter(toResultSetDto(set), actor, contentSlots);
+        if (!schoolId) return dto;
+        return {
+          ...dto,
+          classes: dto.classes.map((sheet) => ({
+            ...sheet,
+            rowCount: roster.filter(
+              (student) =>
+                student.classLevel === sheet.classLevel &&
+                (!dto.program || student.program.code === dto.program),
+            ).length,
+          })),
+        };
+      })
       .filter((set) => set.classes.length > 0);
   }
 

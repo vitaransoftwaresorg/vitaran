@@ -2,6 +2,7 @@
 
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -28,6 +29,7 @@ import {
 import { matchesSearch, TableSearch } from "@/components/shared/table-search";
 import type { DriveCrumb } from "@/features/documents/drive-browser";
 import { ProfileLink } from "@/components/shared/profile-link";
+import { silenceLive } from "@/features/live/silence";
 import { useResetOnScopeChange } from "@/hooks/use-reset-on-scope-change";
 import { cn } from "@/lib/utils";
 import type { LearningProgram } from "@/types/program";
@@ -47,7 +49,8 @@ import { resultProgramFields } from "./school-program";
 import {
   columnRole,
   computeRows,
-  ensureSerialColumn,
+  ensureRankColumns,
+  foldName,
   foldRoll,
   identityCell,
   maxFromLabel,
@@ -95,6 +98,22 @@ function sourceColumns(columns: string[], saved: string[]) {
   });
 }
 
+function rowHasMarkCells(row: ResultCell[], roles: ColumnRole[]) {
+  return roles.some(
+    (role, index) =>
+      (role === "subject" || role === "total") && numberCell(row[index]) != null,
+  );
+}
+
+function absorbMarkCells(target: ResultCell[], source: ResultCell[], roles: ColumnRole[]) {
+  if (!rowHasMarkCells(source, roles) || rowHasMarkCells(target, roles)) return;
+  for (let index = 0; index < roles.length; index += 1) {
+    if (roles[index] === "subject" || roles[index] === "total") {
+      target[index] = source[index] ?? null;
+    }
+  }
+}
+
 function buildRows(
   columns: string[],
   students: Student[],
@@ -105,19 +124,54 @@ function buildRows(
   const saved = sheet?.columns ?? [];
   const sources = sourceColumns(columns, saved);
   const savedRoll = saved.map(columnRole).indexOf("roll");
+  const savedName = saved.map(columnRole).indexOf("name");
   const savedRows = new Map<string, ResultCell[]>();
+  const blankByName = new Map<string, ResultCell[]>();
+  const blankUnnamed: ResultCell[][] = [];
   for (const row of sheet?.rows ?? []) {
     const roll = savedRoll >= 0 ? foldRoll(row[savedRoll]) : "";
-    if (roll) savedRows.set(roll, row);
+    if (roll) {
+      savedRows.set(roll, row);
+      continue;
+    }
+    const name = savedName >= 0 ? foldName(row[savedName]) : "";
+    if (!name) {
+      blankUnnamed.push(row);
+      continue;
+    }
+    const prior = blankByName.get(name);
+    const savedRoles = saved.map(columnRole);
+    if (!prior || (rowHasMarkCells(row, savedRoles) && !rowHasMarkCells(prior, savedRoles))) {
+      blankByName.set(name, row);
+    }
   }
   const fromSaved = (row: ResultCell[] | undefined) =>
     sources.map((source) =>
       row && source >= 0 ? (row[source] ?? null) : null,
     );
 
+  // One row per registration — duplicate roster imports must not multiply the table.
+  const seenRolls = new Set<string>();
+  const uniqueStudents = students.filter((student) => {
+    const roll = foldRoll(student.rollNo);
+    if (!roll) return true;
+    if (seenRolls.has(roll)) return false;
+    seenRolls.add(roll);
+    return true;
+  });
+
   // Student list is the school roster for this class — sheet/OMR marks fill matching rolls only.
-  const rosterRolls = new Set(students.map((student) => foldRoll(student.rollNo)));
-  const roster = students.map((student) => {
+  const rosterRolls = new Set(uniqueStudents.map((student) => foldRoll(student.rollNo)).filter(Boolean));
+  const rosterNameIndexes = new Map<string, number[]>();
+  uniqueStudents.forEach((student, index) => {
+    const name = foldName(student.name);
+    if (!name) return;
+    const list = rosterNameIndexes.get(name) ?? [];
+    list.push(index);
+    rosterNameIndexes.set(name, list);
+  });
+
+  const roster = uniqueStudents.map((student) => {
     const cells = fromSaved(savedRows.get(foldRoll(student.rollNo)));
     roles.forEach((role, index) => {
       const value = identityCell(role, { ...student, classLevel });
@@ -125,36 +179,45 @@ function buildRows(
     });
     return { key: student.id, cells };
   });
-  const rankedRoster = byRank(columns, roster, classLevel);
 
-  // Walk-in / name-saved OMR rows (not on the roster, including blank rolls) sit at the end.
-  const classCol = roles.indexOf("class");
-  const nameCol = roles.indexOf("name");
+  const savedClass = saved.map(columnRole).indexOf("class");
   const walkIns: BoardRow[] = [];
-  const blankWalkIns: ResultCell[][] = [];
-  for (const row of sheet?.rows ?? []) {
-    const roll = savedRoll >= 0 ? foldRoll(row[savedRoll]) : "";
-    if (!roll) blankWalkIns.push(row);
-  }
-  for (const [roll, saved] of savedRows) {
+  const walkInByName = new Map<string, BoardRow>();
+  const takeWalkInOrAbsorb = (savedRow: ResultCell[], key: string) => {
+    if (savedClass >= 0) {
+      const classText = String(savedRow[savedClass] ?? "").trim();
+      if (classText && !classCellMatches(classText, classLevel)) return;
+    }
+    const name = savedName >= 0 ? foldName(savedRow[savedName]) : "";
+    const matches = name ? rosterNameIndexes.get(name) : undefined;
+    if (matches?.length === 1) {
+      absorbMarkCells(roster[matches[0]!]!.cells, fromSaved(savedRow), roles);
+      return;
+    }
+    const cells = fromSaved(savedRow);
+    if (!name) {
+      walkIns.push({ key, cells });
+      return;
+    }
+    const prior = walkInByName.get(name);
+    if (!prior || (rowHasMarkCells(cells, roles) && !rowHasMarkCells(prior.cells, roles))) {
+      walkInByName.set(name, { key, cells });
+    }
+  };
+
+  for (const [roll, savedRow] of savedRows) {
     if (rosterRolls.has(roll)) continue;
-    if (classCol >= 0) {
-      const text = String(saved[classCol] ?? "").trim();
-      if (text && !text.startsWith(String(classLevel))) continue;
-    }
-    walkIns.push({ key: `walk-in:${roll}`, cells: fromSaved(saved) });
+    takeWalkInOrAbsorb(savedRow, `walk-in:${roll}`);
   }
-  blankWalkIns.forEach((saved, index) => {
-    if (classCol >= 0) {
-      const text = String(saved[classCol] ?? "").trim();
-      if (text && !text.startsWith(String(classLevel))) return;
-    }
-    const name = nameCol >= 0 ? String(saved[nameCol] ?? "").trim() : "";
-    walkIns.push({
-      key: `walk-in:blank:${index}:${name || "unnamed"}`,
-      cells: fromSaved(saved),
-    });
+  for (const [name, savedRow] of blankByName) {
+    takeWalkInOrAbsorb(savedRow, `walk-in:blank:${name}`);
+  }
+  blankUnnamed.forEach((savedRow, index) => {
+    takeWalkInOrAbsorb(savedRow, `walk-in:blank:unnamed:${index}`);
   });
+  walkIns.push(...walkInByName.values());
+
+  const rankedRoster = byRank(columns, roster, classLevel);
   if (walkIns.length === 0) return rankedRoster;
   return [...rankedRoster, ...byRank(columns, walkIns, classLevel)];
 }
@@ -178,6 +241,12 @@ function byRank(columns: string[], rows: BoardRow[], classLevel: number) {
     (a, b) =>
       (totals.get(b.key) ?? -Infinity) - (totals.get(a.key) ?? -Infinity),
   );
+}
+
+/** CLASS cell is "10A" / "10" — require the class number, not a prefix (so 1 ≠ 10). */
+function classCellMatches(text: string, classLevel: number) {
+  const match = text.trim().match(/^(\d{1,2})/);
+  return match ? Number(match[1]) === classLevel : false;
 }
 
 /** Rank roster students by marks; keep walk-in rows at the end of the class list. */
@@ -237,8 +306,8 @@ export function ClassResultsBoard({
   sectionTestIds = [],
 }: ClassResultsBoardProps) {
   const columns = useMemo(
-    () => ensureSerialColumn(columnsProp, []).columns,
-    [columnsProp],
+    () => ensureRankColumns(columnsProp, [], path.classLevel).columns,
+    [columnsProp, path.classLevel],
   );
   const scanByRoll = useMemo(
     () => new Map(scans.map((scan) => [foldRoll(scan.rollNo), scan])),
@@ -265,8 +334,11 @@ export function ClassResultsBoard({
     buildRows(columns, students, sheet, path.classLevel),
   );
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [pending, startTransition] = useTransition();
   const [openedStudent, setOpenedStudent] = useState<StudentDetail | null>(null);
+  /** Block LiveRefresh from wiping cells the operator is still typing. */
+  const dirtyRef = useRef(false);
   const byId = useMemo(() => {
     const map = new Map<string, StudentDetail>();
     for (const row of students) {
@@ -281,11 +353,21 @@ export function ClassResultsBoard({
     () => {
       setQuery("");
       setOpenedStudent(null);
+      dirtyRef.current = false;
     },
   );
 
-  // When another device saves an OMR, LiveRefresh reloads props — pull marks into the table.
+  // Enter page stays open a long time — keep SSE refresh quiet so the board doesn't thrash.
   useEffect(() => {
+    silenceLive(60_000);
+    const id = window.setInterval(() => silenceLive(60_000), 45_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // When another device saves an OMR, LiveRefresh reloads props — pull marks into the table.
+  // Skip while local edits are pending so typing isn't interrupted.
+  useEffect(() => {
+    if (dirtyRef.current) return;
     setRows(buildRows(columns, students, sheet, path.classLevel));
   }, [columns, students, sheet, path.classLevel]);
 
@@ -306,8 +388,9 @@ export function ClassResultsBoard({
     const markCols = roles.flatMap((role, index) =>
       role === "subject" || role === "total" ? [index] : [],
     );
+    const byKey = new Map(rows.map((row) => [row.key, row]));
     return students.filter((student) => {
-      const row = rows.find((item) => item.key === student.id);
+      const row = byKey.get(student.id);
       if (!row) return true;
       return !markCols.some((index) => numberCell(row.cells[index]) != null);
     });
@@ -330,12 +413,12 @@ export function ClassResultsBoard({
         .map((row, index) => ({ row, index }))
         .filter(({ row }) =>
           matchesSearch(
-            query,
+            deferredQuery,
             rollCol >= 0 ? cellText(row.cells[rollCol]) : null,
             nameCol >= 0 ? cellText(row.cells[nameCol]) : null,
           ),
         ),
-    [rows, query, rollCol, nameCol],
+    [rows, deferredQuery, rollCol, nameCol],
   );
 
   // Top navbar only — breadcrumbs prop is already folder levels (no "Results" root).
@@ -400,6 +483,9 @@ export function ClassResultsBoard({
       );
       return;
     }
+    dirtyRef.current = true;
+    // Keep SSE refreshes off while the operator is typing.
+    silenceLive(8_000);
     setRows((current) =>
       current.map((row) =>
         row.key === rowKey
@@ -561,7 +647,11 @@ export function ClassResultsBoard({
                     >
                       {roles[index] === "roll"
                         ? "Reg No"
-                        : label.replace(/\s*\((\d+M?)\)/i, "\n($1)")}
+                        : roles[index] === "classRank"
+                          ? "Overall Rank"
+                          : roles[index] === "sectionRank"
+                            ? "Sec Rank"
+                            : label.replace(/\s*\((\d+M?)\)/i, "\n($1)")}
                     </TableHead>
                   ))}
                   <TableHead className="w-14 text-center text-xs font-bold uppercase">

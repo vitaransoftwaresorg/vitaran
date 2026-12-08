@@ -20,7 +20,6 @@ const NAV_ROOTS = headOfficeNavGroups.flatMap((group) => group.items.map((item) 
 const SIDEBAR_STATE_COOKIE = "head_office_sidebar_state";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 0;
 
 export default async function HeadOfficePanelLayout({ children }: { children: React.ReactNode }) {
   const [cookieStore, settings] = await Promise.all([cookies(), getPublicSettings()]);

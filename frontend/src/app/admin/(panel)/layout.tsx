@@ -22,7 +22,6 @@ const ADMIN_NAV_ROOTS = adminNavGroups.flatMap((group) => group.items.map((item)
 const SIDEBAR_STATE_COOKIE = "sidebar_state";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 0;
 
 export default async function AdminPanelLayout({
   children,
