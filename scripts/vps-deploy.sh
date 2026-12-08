@@ -4,6 +4,7 @@
 set -euo pipefail
 
 ROOT="/srv/apps/vitaranlearning"
+WEB_BUILD="${HOME}/vitaran-frontend-build"
 WEB_PORT_DEFAULT=3001
 
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
@@ -74,10 +75,11 @@ cd "$ROOT"
 git fetch origin main
 git reset --hard origin/main
 git clean -fd -e backend/.env -e frontend/.env.production -e backend/data \
-  -e backend/dist.prev -e frontend/.next.prev
+  -e backend/dist.prev -e backend/dist.ready \
+  -e frontend/.next.prev -e frontend/.next.ready
 rm -f frontend/.env.local
 # leftover experimental stage dirs
-rm -rf .deploy-stage "$HOME/vitaranlearning-stage" || true
+rm -rf .deploy-stage "$HOME/vitaranlearning-stage" "$WEB_BUILD" || true
 
 if [ ! -f frontend/.env.production ] || [ ! -f backend/.env ]; then
   echo "Missing production env" >&2
@@ -126,13 +128,28 @@ else
   echo "package-lock unchanged — skip npm ci"
 fi
 
-echo "==> Frontend build → .next.ready (live .next untouched)"
-rm -rf .next.ready
-NEXT_DIST_DIR=.next.ready NEXT_DEPLOYMENT_ID="$DEPLOY_ID" NODE_ENV=production npm run build
-test -f .next.ready/BUILD_ID
+echo "==> Frontend build in ${WEB_BUILD} (live .next untouched)"
+# Custom distDir breaks App Router on this Next version — build a sibling tree
+# with the normal .next output, then move it into place as .next.ready.
+rm -rf "$WEB_BUILD"
+mkdir -p "$WEB_BUILD"
+rsync -a \
+  --exclude node_modules \
+  --exclude .next \
+  --exclude .next.ready \
+  --exclude .next.prev \
+  --exclude .package-lock.sha \
+  "$ROOT/frontend/" "$WEB_BUILD/"
+ln -s "$ROOT/frontend/node_modules" "$WEB_BUILD/node_modules"
+cd "$WEB_BUILD"
+NEXT_DEPLOYMENT_ID="$DEPLOY_ID" NODE_ENV=production npm run build
+test -f .next/BUILD_ID
+rm -rf "$ROOT/frontend/.next.ready"
+mv .next "$ROOT/frontend/.next.ready"
+cd "$ROOT"
+rm -rf "$WEB_BUILD"
 
 echo "==> Cutover"
-cd "$ROOT"
 atomic_cutover backend/dist backend/dist.ready backend/dist.prev
 atomic_cutover frontend/.next frontend/.next.ready frontend/.next.prev
 

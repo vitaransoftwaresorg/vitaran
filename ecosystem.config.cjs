@@ -4,7 +4,7 @@
  *              pm2 startOrReload /srv/apps/vitaranlearning/ecosystem.config.cjs --only vitaranlearning-web
  * Never use `pm2 restart all` for app deploys.
  *
- * Deploy builds into dist.ready / .next.ready then swaps (see scripts/vps-deploy.sh).
+ * Deploy builds API to dist.ready and web in ~/vitaran-frontend-build, then swaps.
  */
 module.exports = {
   apps: [
