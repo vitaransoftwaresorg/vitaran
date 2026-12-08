@@ -13,8 +13,17 @@ export type ColumnRole =
   | "percentage"
   | "sectionRank"
   | "classRank"
+  | "overallRank"
   | "subject"
   | null;
+
+/** Optional totals from other sheets when filling class / overall ranks. */
+export type RankPeerTotals = {
+  /** Same school, other program sheets for this test + class. */
+  otherClassTotals?: Array<number | null>;
+  /** Every other sheet for this test + class (any school / program). */
+  otherOverallTotals?: Array<number | null>;
+};
 
 const KNOWN_SUBJECT = /\bmath|\bphys|\bchem|\bbio|\bscience|\benglish|\bsocial|\bhindi|\btelugu|\bgk\b/i;
 
@@ -66,31 +75,51 @@ export function ensureSerialColumn(columns: string[], rows: ResultCell[][]) {
 }
 
 /**
- * Ensure Section Rank + Overall Rank exist (admin / school / teacher results).
- * Fills ranks from totals when the column was missing on the stored sheet.
+ * Older sheets labeled the in-class rank "Overall Rank" — rename before role detection.
  */
-export function ensureRankColumns(columns: string[], rows: ResultCell[][], classLevel: number) {
-  const withSerial = ensureSerialColumn(columns, rows);
+export function normalizeRankHeaders(columns: string[]): string[] {
+  const folded = columns.map((label) => foldLabel(label));
+  const hasClass = folded.some((text) => /class\s*rank/.test(text));
+  if (hasClass) return columns;
+  return columns.map((label) =>
+    /overall\s*rank|^rank$/.test(foldLabel(label)) ? "Class Rank" : label,
+  );
+}
+
+/**
+ * Ensure Section Rank + Class Rank + Overall Rank exist.
+ * Fills ranks from totals when the column was missing on the stored sheet.
+ * Single-section classes get matching section + class ranks.
+ */
+export function ensureRankColumns(
+  columns: string[],
+  rows: ResultCell[][],
+  classLevel: number,
+  peers?: RankPeerTotals,
+) {
+  const withSerial = ensureSerialColumn(normalizeRankHeaders(columns), rows);
   let next = [...withSerial.columns];
   let padded = withSerial.rows.map((row) => next.map((_, index) => row[index] ?? null));
   const roles = next.map(columnRole);
   const suffix = [
     ...(roles.includes("sectionRank") ? [] : ["Section Rank"]),
-    ...(roles.includes("classRank") ? [] : ["Overall Rank"]),
+    ...(roles.includes("classRank") ? [] : ["Class Rank"]),
+    ...(roles.includes("overallRank") ? [] : ["Overall Rank"]),
   ];
   if (suffix.length === 0 || !roles.includes("total")) {
-    return { columns: next, rows: computeRows(next, padded, classLevel) };
+    return { columns: next, rows: computeRows(next, padded, classLevel, peers) };
   }
   next = [...next, ...suffix];
   padded = padded.map((row) => [...row, ...suffix.map(() => null)]);
-  return { columns: next, rows: computeRows(next, padded, classLevel) };
+  return { columns: next, rows: computeRows(next, padded, classLevel, peers) };
 }
 
 export function columnRole(label: string): ColumnRole {
   const text = foldLabel(label);
   if (/^((s|sl|sr)\.?\s*no\.?|serial(\s*(no\.?|number))?|#)$/.test(text)) return "serial";
   if (/section\s*rank/.test(text)) return "sectionRank";
-  if (/class\s*rank|overall\s*rank|^rank$/.test(text)) return "classRank";
+  if (/class\s*rank/.test(text)) return "classRank";
+  if (/overall\s*rank|^rank$/.test(text)) return "overallRank";
   if (/^(roll|regd?\.?\s*no|registration)/.test(text)) return "roll";
   if (/name/.test(text)) return "name";
   if (/^class$/.test(text)) return "class";
@@ -123,8 +152,14 @@ export function identityCell(
 }
 
 /** Fills serial numbers, total, percentage and ranks in place order (no sorting). */
-export function computeRows(columns: string[], rows: ResultCell[][], classLevel: number) {
-  const roles = columns.map(columnRole);
+export function computeRows(
+  columns: string[],
+  rows: ResultCell[][],
+  classLevel: number,
+  peers?: RankPeerTotals,
+) {
+  const normalized = normalizeRankHeaders(columns);
+  const roles = normalized.map(columnRole);
   const subjectCols = roles.flatMap((role, index) => (role === "subject" ? [index] : []));
   const totalCol = roles.indexOf("total");
   const percentCol = roles.indexOf("percentage");
@@ -132,15 +167,16 @@ export function computeRows(columns: string[], rows: ResultCell[][], classLevel:
   const classCol = roles.indexOf("class");
   const sectionRankCol = roles.indexOf("sectionRank");
   const classRankCol = roles.indexOf("classRank");
+  const overallRankCol = roles.indexOf("overallRank");
   const serialCol = roles.indexOf("serial");
   // Percentage is always out of 100 marks × subject count — never the old 25M headers.
   const totalMax =
     subjectCols.length > 0
       ? subjectCols.length * SUBJECT_PAPER_MAX
-      : (totalCol >= 0 ? maxFromLabel(columns[totalCol]!) : null) ?? 0;
+      : (totalCol >= 0 ? maxFromLabel(normalized[totalCol]!) : null) ?? 0;
 
   const filled = rows.map((source, position) => {
-    const row = [...source];
+    const row = normalized.map((_, index) => source[index] ?? null);
     if (serialCol >= 0) row[serialCol] = position + 1;
     if (totalCol < 0) return row;
     const marks = subjectCols.map((index) => numberCell(row[index]));
@@ -183,8 +219,30 @@ export function computeRows(columns: string[], rows: ResultCell[][], classLevel:
     return totals.map((total) => (total == null ? null : (better.get(total) ?? 0) + 1));
   };
 
-  const classTotals = filled.map((row) => numberCell(row[totalCol]));
-  const classRanks = classRankCol >= 0 ? competitionRanks(classTotals) : null;
+  const competitionRankAmong = (total: number | null, pool: Array<number | null>) => {
+    if (total == null) return null;
+    let better = 0;
+    for (const other of pool) {
+      if (other != null && other > total) better += 1;
+    }
+    return better + 1;
+  };
+
+  const localTotals = filled.map((row) => numberCell(row[totalCol]));
+  const classPool = [...(peers?.otherClassTotals ?? []), ...localTotals];
+  const overallPool = [...(peers?.otherOverallTotals ?? []), ...localTotals];
+  const classRanks =
+    classRankCol >= 0
+      ? localTotals.map((total) => competitionRankAmong(total, classPool))
+      : null;
+  // Recompute overall only when peer totals were supplied (enter board).
+  // View sheets keep the server-written all-schools overall ranks.
+  const overallRanks =
+    overallRankCol >= 0
+      ? peers != null
+        ? localTotals.map((total) => competitionRankAmong(total, overallPool))
+        : filled.map((row) => numberCell(row[overallRankCol]))
+      : null;
 
   const sectionRanks: Array<number | null> | null =
     sectionRankCol >= 0 ? new Array(filled.length).fill(null) : null;
@@ -197,7 +255,7 @@ export function computeRows(columns: string[], rows: ResultCell[][], classLevel:
       else bySection.set(key, [index]);
     });
     for (const indexes of bySection.values()) {
-      const ranks = competitionRanks(indexes.map((index) => classTotals[index]!));
+      const ranks = competitionRanks(indexes.map((index) => localTotals[index]!));
       indexes.forEach((index, i) => {
         sectionRanks[index] = ranks[i]!;
       });
@@ -207,6 +265,7 @@ export function computeRows(columns: string[], rows: ResultCell[][], classLevel:
   return filled.map((row, index) => {
     const next = [...row];
     if (classRanks) next[classRankCol] = classRanks[index]!;
+    if (overallRanks) next[overallRankCol] = overallRanks[index]!;
     if (sectionRanks) next[sectionRankCol] = sectionRanks[index]!;
     return next;
   });

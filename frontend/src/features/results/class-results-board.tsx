@@ -58,6 +58,7 @@ import {
   numberCell,
   subjectMaxMarks,
   type ColumnRole,
+  type RankPeerTotals,
 } from "./result-columns";
 
 function toStudentDetail(row: Student, school: DriveSchool): StudentDetail {
@@ -301,6 +302,8 @@ type ClassResultsBoardProps = {
   resolvedTestId?: string;
   /** When sections have different Test IDs — show each; when shared, a single class-wide row. */
   sectionTestIds?: SchoolClassTestRow[];
+  /** Other schools' totals for live Overall Rank (enter board merges local programs). */
+  rankPeers?: RankPeerTotals;
 };
 
 export function ClassResultsBoard({
@@ -317,10 +320,11 @@ export function ClassResultsBoard({
   scans,
   resolvedTestId,
   sectionTestIds = [],
+  rankPeers,
 }: ClassResultsBoardProps) {
   const columns = useMemo(
-    () => ensureRankColumns(columnsProp, [], path.classLevel).columns,
-    [columnsProp, path.classLevel],
+    () => ensureRankColumns(columnsProp, [], path.classLevel, rankPeers).columns,
+    [columnsProp, path.classLevel, rankPeers],
   );
   const setsAtClass = useMemo(() => {
     if (classResultSets.length > 0) return classResultSets;
@@ -401,8 +405,9 @@ export function ClassResultsBoard({
         columns,
         rows.map((row) => row.cells.map(toCell)),
         path.classLevel,
+        rankPeers,
       ),
-    [columns, rows, path.classLevel],
+    [columns, rows, path.classLevel, rankPeers],
   );
   const emptyTargets = useMemo(() => {
     const markCols = roles.flatMap((role, index) =>
@@ -748,11 +753,13 @@ export function ClassResultsBoard({
                     >
                       {roles[index] === "roll"
                         ? "Reg No"
-                        : roles[index] === "classRank"
+                        : roles[index] === "overallRank"
                           ? "Overall Rank"
-                          : roles[index] === "sectionRank"
-                            ? "Sec Rank"
-                            : label.replace(/\s*\((\d+M?)\)/i, "\n($1)")}
+                          : roles[index] === "classRank"
+                            ? "Class Rank"
+                            : roles[index] === "sectionRank"
+                              ? "Sec Rank"
+                              : label.replace(/\s*\((\d+M?)\)/i, "\n($1)")}
                     </TableHead>
                   ))}
                   <TableHead className="w-14 text-center text-xs font-bold uppercase">

@@ -78,8 +78,9 @@ function splitColumns({ columns, rows }: Pick<ResultSheet, "columns" | "rows">) 
 const SHORT_HEADINGS: Partial<Record<NonNullable<ColumnRole>, string>> = {
   roll: "Reg No",
   name: "Student",
-  classRank: "Overall Rank",
   sectionRank: "Sec Rank",
+  classRank: "Class Rank",
+  overallRank: "Overall Rank",
 };
 
 /** Title + optional (100) / % on the next line — keeps mark columns narrow. */
@@ -294,7 +295,8 @@ export function ResultSheetCard({
                     role === "total" ||
                     role === "percentage" ||
                     role === "sectionRank" ||
-                    role === "classRank";
+                    role === "classRank" ||
+                    role === "overallRank";
                   return (
                     <TableHead
                       key={index}
@@ -339,7 +341,8 @@ export function ResultSheetCard({
                       role === "total" ||
                       role === "percentage" ||
                       role === "sectionRank" ||
-                      role === "classRank";
+                      role === "classRank" ||
+                      role === "overallRank";
                     const canOpen = isRoll || isName;
                     const href = canOpen ? studentHref(row) : null;
                     const open = canOpen ? studentOpen(row) : undefined;

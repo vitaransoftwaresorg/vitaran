@@ -28,6 +28,7 @@ const FALLBACK_COLUMNS = [
   "Total Marks (300M)",
   "Percentage",
   "Section Rank",
+  "Class Rank",
   "Overall Rank",
 ];
 
@@ -101,7 +102,11 @@ export default async function AdminResultEnterPage({
       programName: offerings[0]?.name,
       testNumber,
       classLevel,
-    }).catch(() => ({ columns: FALLBACK_COLUMNS, testId: undefined as string | undefined })),
+    }).catch(() => ({
+      columns: FALLBACK_COLUMNS,
+      testId: undefined as string | undefined,
+      rankPeers: { otherClassTotals: [], otherOverallTotals: [] },
+    })),
     listAdminClassScans({ schoolId, testNumber, classLevel }),
     listSchoolTests(schoolId).catch(() => ({ tests: [], classSlots: [] })),
   ]);
@@ -181,6 +186,7 @@ export default async function AdminResultEnterPage({
       path={path}
       backHref={backHref}
       breadcrumbs={breadcrumbs}
+      rankPeers={template.rankPeers ?? { otherClassTotals: [], otherOverallTotals: [] }}
       scans={scans}
       resolvedTestId={classTestId}
       sectionTestIds={sectionTestIds}

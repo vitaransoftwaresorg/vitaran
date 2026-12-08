@@ -230,6 +230,38 @@ export function deleteResultSet(id: string) {
   return prisma.resultSet.delete({ where: { id }, select: { schoolId: true, published: true } });
 }
 
+/** All class sheets for a test number + class level (any school / program) — peer ranks. */
+export function listSheetsForTestClass(testNumber: number, classLevel: number) {
+  return prisma.resultSheet.findMany({
+    where: {
+      classLevel,
+      resultSet: { testNumber },
+    },
+    select: {
+      id: true,
+      classLevel: true,
+      columns: true,
+      caption: true,
+      fileName: true,
+      fileSize: true,
+      published: true,
+      publishedAt: true,
+      resultSet: {
+        select: {
+          id: true,
+          schoolId: true,
+          programCode: true,
+          programName: true,
+          programKey: true,
+          testId: true,
+          testNumber: true,
+        },
+      },
+      rows: { select: { values: true }, orderBy: { position: "asc" } },
+    },
+  });
+}
+
 /** Every class sheet for a school (with student rows) — used to strip deleted rolls. */
 export function listSchoolSheetsWithRows(schoolId: string) {
   return prisma.resultSheet.findMany({

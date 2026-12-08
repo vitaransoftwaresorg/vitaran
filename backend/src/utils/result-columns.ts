@@ -18,8 +18,17 @@ export type ColumnRole =
   | "percentage"
   | "sectionRank"
   | "classRank"
+  | "overallRank"
   | "subject"
   | null;
+
+/** Optional totals from other sheets when filling class / overall ranks. */
+export type RankPeerTotals = {
+  /** Same school, other program sheets for this test + class. */
+  otherClassTotals?: Array<number | null>;
+  /** Every other sheet for this test + class (any school / program). */
+  otherOverallTotals?: Array<number | null>;
+};
 
 const SUBJECT_HEADER: Record<string, string> = {
   MATHEMATICS: "MATHS",
@@ -133,11 +142,25 @@ export function maxFromLabel(label: string) {
   return match ? Number(match[1]) : null;
 }
 
+/**
+ * Older sheets labeled the in-class rank "Overall Rank". Rename that header to
+ * "Class Rank" when no Class Rank column exists yet so role detection stays correct.
+ */
+export function normalizeRankHeaders(columns: string[]): string[] {
+  const folded = columns.map((label) => foldLabel(label));
+  const hasClass = folded.some((text) => /class\s*rank/.test(text));
+  if (hasClass) return columns;
+  return columns.map((label) =>
+    /overall\s*rank|^rank$/.test(foldLabel(label)) ? "Class Rank" : label,
+  );
+}
+
 export function columnRole(label: string): ColumnRole {
   const text = foldLabel(label);
   if (/^((s|sl|sr)\.?\s*no\.?|serial(\s*(no\.?|number))?|#)$/.test(text)) return "serial";
   if (/section\s*rank/.test(text)) return "sectionRank";
-  if (/class\s*rank|overall\s*rank|^rank$/.test(text)) return "classRank";
+  if (/class\s*rank/.test(text)) return "classRank";
+  if (/overall\s*rank|^rank$/.test(text)) return "overallRank";
   if (/^(roll|regd?\.?\s*no|registration)/.test(text)) return "roll";
   if (/name/.test(text)) return "name";
   if (/^class$/.test(text)) return "class";
@@ -192,8 +215,17 @@ export function standardColumns(subjects: Array<{ subject: string; maxMarks: num
     max > 0 ? `Total Marks (${max}M)` : "Total Marks",
     "Percentage",
     "Section Rank",
+    "Class Rank",
     "Overall Rank",
   ];
+}
+
+/** Totals from a sheet for peer ranking (skips blank / unattempted rows). */
+export function sheetTotals(columns: string[], rows: CellValue[][]): Array<number | null> {
+  const normalized = normalizeRankHeaders(columns);
+  const totalCol = normalized.map(columnRole).indexOf("total");
+  if (totalCol < 0) return [];
+  return rows.map((row) => numberCell(row[totalCol]));
 }
 
 export function identityCell(
@@ -219,10 +251,16 @@ export function numberCell(value: CellValue | undefined) {
 
 /**
  * Totals = sum of subject marks (when any are entered), percentage from the column max,
- * then rows sorted by total with section/class ranks; equal totals share a rank.
+ * then rows sorted by total with section / class / overall ranks; equal totals share a rank.
  */
-export function recomputeSheet(columns: string[], rows: CellValue[][], classLevel: number) {
-  const roles = columns.map(columnRole);
+export function recomputeSheet(
+  columns: string[],
+  rows: CellValue[][],
+  classLevel: number,
+  peers?: RankPeerTotals,
+) {
+  const normalized = normalizeRankHeaders(columns);
+  const roles = normalized.map(columnRole);
   const subjectCols = roles.flatMap((role, index) => (role === "subject" ? [index] : []));
   const totalCol = roles.indexOf("total");
   const percentCol = roles.indexOf("percentage");
@@ -231,10 +269,10 @@ export function recomputeSheet(columns: string[], rows: CellValue[][], classLeve
   const totalMax =
     subjectCols.length > 0
       ? subjectCols.length * SUBJECT_PAPER_MAX
-      : (totalCol >= 0 ? maxFromLabel(columns[totalCol]!) : null) ?? 0;
+      : (totalCol >= 0 ? maxFromLabel(normalized[totalCol]!) : null) ?? 0;
 
   const filled = rows.map((source) => {
-    const row = columns.map((_, index) => source[index] ?? null);
+    const row = normalized.map((_, index) => source[index] ?? null);
     if (nameCol >= 0 && typeof row[nameCol] === "string") row[nameCol] = titleCase(row[nameCol]);
     for (const index of subjectCols) row[index] = numberCell(row[index]) ?? (row[index] === "" ? null : row[index]!);
     if (totalCol < 0) return row;
@@ -256,7 +294,7 @@ export function recomputeSheet(columns: string[], rows: CellValue[][], classLeve
     return row;
   });
 
-  const ranked = rankRows(columns, filled, classLevel);
+  const ranked = rankRows(normalized, filled, classLevel, peers);
   const serialCol = roles.indexOf("serial");
   if (serialCol < 0) return ranked;
   return ranked.map((row, position) => {
@@ -267,10 +305,15 @@ export function recomputeSheet(columns: string[], rows: CellValue[][], classLeve
 }
 
 /** Sheets uploaded without S.No / rank columns still show them. */
-export function withRankColumns(columns: string[], rows: CellValue[][], classLevel: number) {
-  const roles = columns.map(columnRole);
-  let next = [...columns];
-  let padded = rows.map((row) => columns.map((_, index) => row[index] ?? null));
+export function withRankColumns(
+  columns: string[],
+  rows: CellValue[][],
+  classLevel: number,
+  peers?: RankPeerTotals,
+) {
+  let next = normalizeRankHeaders(columns);
+  let padded = rows.map((row) => next.map((_, index) => row[index] ?? null));
+  const roles = next.map(columnRole);
 
   if (!roles.includes("serial")) {
     next = ["S.No", ...next];
@@ -280,7 +323,8 @@ export function withRankColumns(columns: string[], rows: CellValue[][], classLev
   const nextRoles = next.map(columnRole);
   const suffix = [
     ...(nextRoles.includes("sectionRank") ? [] : ["Section Rank"]),
-    ...(nextRoles.includes("classRank") ? [] : ["Overall Rank"]),
+    ...(nextRoles.includes("classRank") ? [] : ["Class Rank"]),
+    ...(nextRoles.includes("overallRank") ? [] : ["Overall Rank"]),
   ];
   if (suffix.length === 0 || !nextRoles.includes("total")) {
     return { columns: next, rows: padded };
@@ -288,7 +332,7 @@ export function withRankColumns(columns: string[], rows: CellValue[][], classLev
 
   next = [...next, ...suffix];
   padded = padded.map((row) => [...row, ...suffix.map(() => null)]);
-  return { columns: next, rows: rankRows(next, padded, classLevel) };
+  return { columns: next, rows: rankRows(next, padded, classLevel, peers) };
 }
 
 /** Competition ranks from totals: 1 + count of strictly higher scores (O(n log n)). */
@@ -308,14 +352,33 @@ function competitionRanks(totals: Array<number | null>): Array<number | null> {
   return totals.map((total) => (total == null ? null : (better.get(total) ?? 0) + 1));
 }
 
-/** Rows by total, highest first, with section/class ranks filled; equal totals share a rank. */
-function rankRows(columns: string[], filled: CellValue[][], classLevel: number) {
+/** Rank of one total among a pool (1 + count of strictly higher scores). */
+function competitionRankAmong(total: number | null, pool: Array<number | null>) {
+  if (total == null) return null;
+  let better = 0;
+  for (const other of pool) {
+    if (other != null && other > total) better += 1;
+  }
+  return better + 1;
+}
+
+/**
+ * Rows by total, highest first, with section / class / overall ranks filled.
+ * Single-section classes naturally get matching section + class ranks.
+ */
+function rankRows(
+  columns: string[],
+  filled: CellValue[][],
+  classLevel: number,
+  peers?: RankPeerTotals,
+) {
   const roles = columns.map(columnRole);
   const totalCol = roles.indexOf("total");
   const sectionCol = roles.indexOf("section");
   const classCol = roles.indexOf("class");
   const sectionRankCol = roles.indexOf("sectionRank");
   const classRankCol = roles.indexOf("classRank");
+  const overallRankCol = roles.indexOf("overallRank");
   if (totalCol < 0) return filled;
   const totalOf = (row: CellValue[]) => numberCell(row[totalCol]) ?? -Infinity;
   const sectionOf = (row: CellValue[]) => {
@@ -328,8 +391,17 @@ function rankRows(columns: string[], filled: CellValue[][], classLevel: number) 
   };
 
   const sorted = [...filled].sort((a, b) => totalOf(b) - totalOf(a));
-  const classTotals = sorted.map((row) => numberCell(row[totalCol]));
-  const classRanks = classRankCol >= 0 ? competitionRanks(classTotals) : null;
+  const localTotals = sorted.map((row) => numberCell(row[totalCol]));
+  const classPool = [...(peers?.otherClassTotals ?? []), ...localTotals];
+  const overallPool = [...(peers?.otherOverallTotals ?? []), ...localTotals];
+  const classRanks =
+    classRankCol >= 0
+      ? localTotals.map((total) => competitionRankAmong(total, classPool))
+      : null;
+  const overallRanks =
+    overallRankCol >= 0
+      ? localTotals.map((total) => competitionRankAmong(total, overallPool))
+      : null;
 
   const sectionRankByIndex: Array<number | null> | null =
     sectionRankCol >= 0 ? new Array(sorted.length).fill(null) : null;
@@ -342,7 +414,7 @@ function rankRows(columns: string[], filled: CellValue[][], classLevel: number) 
       else bySection.set(key, [index]);
     });
     for (const indexes of bySection.values()) {
-      const ranks = competitionRanks(indexes.map((index) => classTotals[index]!));
+      const ranks = competitionRanks(indexes.map((index) => localTotals[index]!));
       indexes.forEach((index, i) => {
         sectionRankByIndex[index] = ranks[i]!;
       });
@@ -352,6 +424,7 @@ function rankRows(columns: string[], filled: CellValue[][], classLevel: number) 
   return sorted.map((row, index) => {
     const next = [...row];
     if (classRanks) next[classRankCol] = classRanks[index]!;
+    if (overallRanks) next[overallRankCol] = overallRanks[index]!;
     if (sectionRankByIndex) next[sectionRankCol] = sectionRankByIndex[index]!;
     return next;
   });

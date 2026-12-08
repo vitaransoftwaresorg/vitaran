@@ -30,8 +30,10 @@ import {
   maxFromLabel,
   numberCell,
   orderedPaperSubjects,
+  type RankPeerTotals,
   recomputeSheet,
   remapSheetToColumns,
+  sheetTotals,
   standardColumns,
   SUBJECT_PAPER_MAX,
   subjectColumn,
@@ -428,6 +430,71 @@ function resultSheetDownloadName(
   );
 }
 
+/** Peer totals for class rank (same school) and overall rank (all schools). */
+async function peerTotalsFor(
+  testNumber: number,
+  classLevel: number,
+  schoolId: string,
+  excludeResultSetId?: string | null,
+): Promise<RankPeerTotals> {
+  const sheets = await resultRepository.listSheetsForTestClass(testNumber, classLevel);
+  const otherClassTotals: Array<number | null> = [];
+  const otherOverallTotals: Array<number | null> = [];
+  for (const sheet of sheets) {
+    if (excludeResultSetId && sheet.resultSet.id === excludeResultSetId) continue;
+    const totals = sheetTotals(
+      sheet.columns as string[],
+      sheet.rows.map(({ values }) => values as CellValue[]),
+    );
+    otherOverallTotals.push(...totals);
+    if (sheet.resultSet.schoolId === schoolId) otherClassTotals.push(...totals);
+  }
+  return { otherClassTotals, otherOverallTotals };
+}
+
+/**
+ * After one school saves, refresh overall (and class) ranks on every other sheet
+ * for the same test + class so published tables stay in sync.
+ */
+async function refreshPeerRanks(
+  testNumber: number,
+  classLevel: number,
+  sourceResultSetId: string,
+) {
+  const sheets = await resultRepository.listSheetsForTestClass(testNumber, classLevel);
+  for (const sheet of sheets) {
+    if (sheet.resultSet.id === sourceResultSetId) continue;
+    const columns = sheet.columns as string[];
+    const rows = sheet.rows.map(({ values }) => values as CellValue[]);
+    const peers = await peerTotalsFor(
+      testNumber,
+      classLevel,
+      sheet.resultSet.schoolId,
+      sheet.resultSet.id,
+    );
+    const ranked = withRankColumns(columns, rows, classLevel, peers);
+    const meta: ResultSetMeta = {
+      schoolId: sheet.resultSet.schoolId,
+      programCode: sheet.resultSet.programCode,
+      programName: sheet.resultSet.programName,
+      programKey: sheet.resultSet.programKey,
+      testId: sheet.resultSet.testId,
+      testNumber: sheet.resultSet.testNumber,
+    };
+    await writeClassSheet(
+      meta,
+      sheet.resultSet.id,
+      classLevel,
+      sheet.caption,
+      ranked.columns,
+      ranked.rows,
+      sheet.fileName,
+      sheet.published,
+      { skipPeerRefresh: true },
+    );
+  }
+}
+
 async function writeClassSheet(
   meta: ResultSetMeta,
   existingId: string | null,
@@ -438,10 +505,13 @@ async function writeClassSheet(
   fileName?: string,
   /** Keep this published state instead of the auto-publish setting (e.g. when removing a row). */
   keepPublished?: boolean,
+  options?: { skipPeerRefresh?: boolean },
 ) {
+  const peers = await peerTotalsFor(meta.testNumber, classLevel, meta.schoolId, existingId);
+  const ranked = withRankColumns(columns, rows, classLevel, peers);
   const school = await schoolRepository.findSchoolById(meta.schoolId);
   const resolvedName = fileName ?? resultSheetDownloadName({ ...meta, schoolName: school?.name }, classLevel);
-  const xlsx = await sheetToXlsx(classLevel, caption, columns, rows);
+  const xlsx = await sheetToXlsx(classLevel, caption, ranked.columns, ranked.rows);
   const stored = await putObject(`results/${meta.schoolId}/test-${meta.testNumber}/class-${classLevel}`, xlsx, {
     fileName: resolvedName,
     contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -455,8 +525,8 @@ async function writeClassSheet(
     fileSize: xlsx.length,
     data: new Uint8Array(stored),
     caption,
-    columns,
-    rows,
+    columns: ranked.columns,
+    rows: ranked.rows,
     published: publish,
     publishedAt: publish ? new Date() : null,
   };
@@ -471,6 +541,9 @@ async function writeClassSheet(
       publish,
     );
     if (synced) resultSet = synced;
+    if (!options?.skipPeerRefresh) {
+      await refreshPeerRanks(meta.testNumber, classLevel, resultSet.id);
+    }
     notifyContentChanged({ kind: KIND, schoolId: resultSet.school.id, adminOnly: !resultSet.published });
     return resultSet;
   } catch (error) {
@@ -488,6 +561,20 @@ export async function getClassResultTemplate(query: ClassResultTemplateQuery) {
   const testId = await resolveClassTestId(meta, query.classLevel, resultSet?.testId);
   const saved = (sheet?.columns as string[] | undefined) ?? [];
   const savedRows = sheet ? sheet.rows.map(({ values }) => values as CellValue[]) : [];
+  // Enter board merges every local program — overall peers are other schools only.
+  const otherSchoolSheets = (
+    await resultRepository.listSheetsForTestClass(meta.testNumber, query.classLevel)
+  ).filter((row) => row.resultSet.schoolId !== meta.schoolId);
+  const otherOverallTotals = otherSchoolSheets.flatMap((row) =>
+    sheetTotals(
+      row.columns as string[],
+      row.rows.map(({ values }) => values as CellValue[]),
+    ),
+  );
+  const rankPeers: RankPeerTotals = {
+    otherClassTotals: [],
+    otherOverallTotals,
+  };
   const omrSubjects = await subjectsFromOmrScans(meta, query.classLevel);
   if (omrSubjects.length) {
     const columns =
@@ -495,18 +582,24 @@ export async function getClassResultTemplate(query: ClassResultTemplateQuery) {
         omrSubjects.map((row) => row.subject),
         { oldColumns: saved, rows: savedRows },
       ) ?? standardColumns(omrSubjects);
-    return { columns: withRankColumns(columns, [], query.classLevel).columns, testId };
+    return {
+      columns: withRankColumns(columns, [], query.classLevel).columns,
+      testId,
+      rankPeers,
+    };
   }
   const hasSubjects = saved.some((label) => columnRole(label) === "subject");
   if (saved.length && hasSubjects) {
     return {
       columns: withRankColumns(forceSubjectPaperMaxes(saved), [], query.classLevel).columns,
       testId,
+      rankPeers,
     };
   }
   return {
     columns: standardColumns(await classSubjects(meta, query.classLevel)),
     testId,
+    rankPeers,
   };
 }
 
@@ -1145,6 +1238,7 @@ function projectSheetOntoRoster(
     sectionName: string | null;
   }>,
   classLevel: number,
+  peers?: RankPeerTotals,
 ): CellValue[][] {
   const roles = columns.map(columnRole);
   const rollCol = roles.indexOf("roll");
@@ -1248,10 +1342,10 @@ function projectSheetOntoRoster(
   // Drop markless ghosts (blank/wrong OMR leftovers) for every school — keep only scored walk-ins.
   const scoredWalkIns = walkInRows.filter((row) => rowHasMarkCells(row, roles));
 
-  const rankedRoster = byRank(columns, recomputeSheet(columns, rosterRows, classLevel));
+  const rankedRoster = byRank(columns, recomputeSheet(columns, rosterRows, classLevel, peers));
   if (scoredWalkIns.length === 0) return rankedRoster;
 
-  const rankedWalkIns = byRank(columns, recomputeSheet(columns, scoredWalkIns, classLevel));
+  const rankedWalkIns = byRank(columns, recomputeSheet(columns, scoredWalkIns, classLevel, peers));
   const serialCol = roles.indexOf("serial");
   const combined = [...rankedRoster, ...rankedWalkIns];
   if (serialCol < 0) return combined;
@@ -1304,7 +1398,15 @@ export async function getResultSheet(params: ResultSheetParams, actor?: ContentA
       }
     }
   }
-  const ranked = withRankColumns(sheetColumns, sheetRows, params.classLevel);
+  const peers = resultSet
+    ? await peerTotalsFor(
+        resultSet.testNumber,
+        params.classLevel,
+        resultSet.school.id,
+        resultSet.id,
+      )
+    : undefined;
+  const ranked = withRankColumns(sheetColumns, sheetRows, params.classLevel, peers);
   let parsedColumns = ranked.columns;
   let parsedRows = ranked.rows;
   const parsedCaption = caption;
@@ -1327,6 +1429,7 @@ export async function getResultSheet(params: ResultSheetParams, actor?: ContentA
         sectionName: student.section?.name ?? null,
       })),
       params.classLevel,
+      peers,
     );
     // GET stays read-only — heal writes on every sheet open made data-entry lag.
     // Dedupe persists on OMR ingest / manual save instead.
