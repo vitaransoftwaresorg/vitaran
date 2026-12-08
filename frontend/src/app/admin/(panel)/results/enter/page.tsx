@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { ClassResultsBoard } from "@/features/results/class-results-board";
 import { RESULTS_PATH } from "@/features/results/constants";
 import type { DrivePath } from "@/features/results/drive-path";
-import { isRegularProgramCode, resultProgramFields } from "@/features/results/school-program";
+import { mergeClassSheets } from "@/features/results/merge-class-sheets";
+import { isRegularProgramCode, resultOfferingsForSchool } from "@/features/results/school-program";
 import { listSchoolTests } from "@/services/answer-keys";
 import { listAdminPrograms } from "@/services/programs";
 import { listAdminClassScans } from "@/services/scans";
@@ -11,6 +12,7 @@ import { getClassResultTemplate, getResultSheet, listResultSets } from "@/servic
 import { listSchoolOptions } from "@/services/schools";
 import { listAllAdminSchoolStudents } from "@/services/students";
 import type { SchoolClassTestRow } from "@/types/answer-key";
+import type { ResultSet, ResultSheet } from "@/types/result";
 
 export const metadata: Metadata = { title: "Enter results" };
 
@@ -40,8 +42,6 @@ export default async function AdminResultEnterPage({
 }: PageProps<"/admin/results/enter">) {
   const query = await searchParams;
   const schoolId = first(query.school);
-  const program = first(query.program)?.trim() || undefined;
-  const sectionId = first(query.section)?.trim() || undefined;
   const testNumber = Number(first(query.test));
   const classLevel = Number(first(query.class));
 
@@ -67,64 +67,55 @@ export default async function AdminResultEnterPage({
   const school = schools.find((item) => item.id === schoolId);
   if (!school) notFound();
 
-  // Customized schools never bind to a regular catalog program.
-  const programFields = resultProgramFields(school, programs, program);
-  const effectiveProgram =
-    programFields.program ??
-    (school.type === "CUSTOMIZED" && program && isRegularProgramCode(program, programs)
-      ? undefined
-      : program);
+  const offerings = resultOfferingsForSchool(school, programs).filter((row) =>
+    row.classLevels.includes(classLevel),
+  );
+  const enrolledAtClass = new Set(offerings.map((row) => row.code));
 
-  // Same ACTIVE class roster as Students — scoped to this result’s program so multi-program
-  // schools don’t list every program’s students in one class sheet.
-  // When nav opens a section row (different Test ID / program), only that section’s students.
-  const programId = effectiveProgram
-    ? programs.find((item) => item.code === effectiveProgram)?.id
-    : undefined;
-  const resultSet =
-    resultSets.find((item) => {
-      if (item.school.id !== schoolId || item.testNumber !== testNumber) return false;
-      if (school.type === "CUSTOMIZED" && isRegularProgramCode(item.program ?? undefined, programs)) {
-        return false;
-      }
-      if (effectiveProgram) return item.program === effectiveProgram;
-      if (programFields.programName) {
-        return item.programName === programFields.programName || !item.program;
-      }
-      return true;
-    }) ?? null;
+  // Every enrolled program that already has a sheet for this class (save routes per program).
+  const classResultSets = resultSets.filter((item) => {
+    if (item.school.id !== schoolId || item.testNumber !== testNumber) return false;
+    if (!item.classes.some((row) => row.classLevel === classLevel)) return false;
+    if (school.type === "CUSTOMIZED" && isRegularProgramCode(item.program ?? undefined, programs)) {
+      return false;
+    }
+    return item.program != null && enrolledAtClass.has(item.program);
+  });
 
-  // Roster + sheet/scans/tests in parallel — was a waterfall that made enter feel slow.
-  const [studentPageRaw, sheet, template, scans, schoolTests] = await Promise.all([
+  const primarySet: ResultSet | null = classResultSets[0] ?? null;
+
+  const [studentPageRaw, sheetParts, template, scans, schoolTests] = await Promise.all([
+    // Full class roster — all sections / programs offered at this class level.
     listAllAdminSchoolStudents(schoolId, {
       classLevel,
       status: "ACTIVE",
-      ...(programId ? { programId } : {}),
-      ...(sectionId ? { sectionId } : {}),
     }),
-    resultSet?.classes.some((item) => item.classLevel === classLevel)
-      ? getResultSheet(resultSet.id, classLevel)
-      : Promise.resolve(null),
+    Promise.all(
+      classResultSets.map((set) =>
+        getResultSheet(set.id, classLevel).then((sheet) => sheet as ResultSheet | null),
+      ),
+    ),
     getClassResultTemplate({
       schoolId,
-      program: programFields.program,
-      programName: programFields.programName,
+      program: offerings[0]?.code,
+      programName: offerings[0]?.name,
       testNumber,
       classLevel,
     }).catch(() => ({ columns: FALLBACK_COLUMNS, testId: undefined as string | undefined })),
-    listAdminClassScans({ schoolId, testNumber, classLevel, program: effectiveProgram }),
+    listAdminClassScans({ schoolId, testNumber, classLevel }),
     listSchoolTests(schoolId).catch(() => ({ tests: [], classSlots: [] })),
   ]);
+
   const studentPage = {
     ...studentPageRaw,
-    items:
-      effectiveProgram
-        ? studentPageRaw.items.filter((row) => row.programCode === effectiveProgram)
-        : studentPageRaw.items,
+    items: studentPageRaw.items.filter(
+      (row) => !enrolledAtClass.size || enrolledAtClass.has(row.programCode),
+    ),
   };
 
+  const sheet = mergeClassSheets(sheetParts.filter((part): part is ResultSheet => part != null));
+
   const path: DrivePath & { schoolId: string; testNumber: number; classLevel: number } = {
-    program: effectiveProgram,
     schoolId,
     testNumber,
     classLevel,
@@ -146,49 +137,45 @@ export default async function AdminResultEnterPage({
       (slot) => slot.testNumber === testNumber && slot.classLevel === classLevel,
     )?.rows ?? [];
   const classTestId = (() => {
-    if (sectionId) {
-      const forSection = sectionTestIds.find((row) => row.sectionId === sectionId);
-      if (forSection && !isPlaceholderTestId(forSection.testId)) return forSection.testId;
-    }
     if (sectionTestIds.length === 1 && !isPlaceholderTestId(sectionTestIds[0]?.testId)) {
       return sectionTestIds[0]!.testId;
     }
     if (sectionTestIds.length > 1) {
-      // Multiple section IDs — header lists them; save uses the first real one.
       return sectionTestIds.map((row) => row.testId).find((id) => !isPlaceholderTestId(id));
     }
     const fromScans = scans.map((scan) => scan.testId?.trim()).find((id) => id && !isPlaceholderTestId(id));
     if (fromScans) return fromScans;
     const fromTemplate = template.testId?.trim();
     if (fromTemplate && !isPlaceholderTestId(fromTemplate)) return fromTemplate;
-    const fromSet = resultSet?.testId?.trim();
+    const fromSet = primarySet?.testId?.trim();
     if (fromSet && !isPlaceholderTestId(fromSet)) return fromSet;
     return undefined;
   })();
-  // Folder levels only — Test ID lives on the enter/result page header, not in nav.
+
   const breadcrumbs = [
     { label: school.name, href: `${RESULTS_PATH}?${schoolParams}` },
     {
       label: `Test ${testNumber}`,
       href: backHref,
     },
-    { label: `Class ${classLevel}`, href: `${RESULTS_PATH}/enter?${new URLSearchParams({
-      school: schoolId,
-      test: String(testNumber),
-      class: String(classLevel),
-      ...(effectiveProgram ? { program: effectiveProgram } : {}),
-    })}` },
+    {
+      label: `Class ${classLevel}`,
+      href: `${RESULTS_PATH}/enter?${new URLSearchParams({
+        school: schoolId,
+        test: String(testNumber),
+        class: String(classLevel),
+      })}`,
+    },
   ];
 
   return (
     <ClassResultsBoard
-      // Stable key — scan/student count in the key remounted the whole board on every
-      // LiveRefresh and wiped in-progress typing (felt like lag / freezes).
-      key={`${resultSet?.id ?? "new"}:${path.classLevel}:${classTestId ?? ""}:${sectionId ?? ""}`}
+      key={`${primarySet?.id ?? "new"}:${path.classLevel}:${classTestId ?? ""}:all-sections`}
       students={studentPage.items}
       columns={template.columns}
       sheet={sheet}
-      resultSet={resultSet}
+      resultSet={primarySet}
+      classResultSets={classResultSets}
       school={school}
       programs={programs}
       path={path}

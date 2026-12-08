@@ -3,10 +3,16 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { SCHOOL_LOGIN_PATH } from "@/constants/auth";
 import { PUBLIC_RESULTS_PATH } from "@/features/results/constants";
+import { mergeClassSheets, resultSetsForClass } from "@/features/results/merge-class-sheets";
 import { ResultSetView, selectedClass } from "@/features/results/result-set-view";
 import { PublicAccessGuard } from "@/features/settings/public-access-guard";
-import { getPublicResultSet, getPublicResultSheet } from "@/services/results";
+import {
+  getPublicResultSet,
+  getPublicResultSheet,
+  listPublicResultSets,
+} from "@/services/results";
 import { getPublicSettings } from "@/services/settings";
+import type { ResultSheet } from "@/types/result";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Result" };
@@ -28,8 +34,21 @@ export default async function PublicResultDetailPage({
   const schoolCode = first(query.school)?.trim() || undefined;
   const resultSet = await getPublicResultSet(id);
   const classLevel = resultSet && selectedClass(resultSet, query.class);
-  const sheet = classLevel ? await getPublicResultSheet(id, classLevel) : null;
-  if (!resultSet || !sheet) notFound();
+  if (!resultSet || !classLevel) notFound();
+
+  const siblings = schoolCode
+    ? await listPublicResultSets(schoolCode).then((list) =>
+        resultSetsForClass(list.items, resultSet, classLevel),
+      )
+    : [resultSet];
+
+  const sheetParts = await Promise.all(
+    siblings.map((set) =>
+      getPublicResultSheet(set.id, classLevel).then((sheet) => sheet as ResultSheet | null),
+    ),
+  );
+  const sheet = mergeClassSheets(sheetParts.filter((part): part is ResultSheet => part != null));
+  if (!sheet) notFound();
 
   const backHref = schoolCode
     ? `${PUBLIC_RESULTS_PATH}?school=${encodeURIComponent(schoolCode)}`

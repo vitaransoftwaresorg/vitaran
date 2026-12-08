@@ -1,10 +1,16 @@
 import { redirect } from "next/navigation";
 import { TEACHER_RESULTS_PATH } from "@/features/results/constants";
+import { mergeClassSheets, resultSetsForClass } from "@/features/results/merge-class-sheets";
 import { safeResultsReturnHref } from "@/features/results/portal-drive-path";
 import { PortalResultSetView } from "@/features/results/portal-result-set-view";
-import { classScanFilter, selectedClass } from "@/features/results/result-set-view";
+import { selectedClass } from "@/features/results/result-set-view";
 import { listClassScans } from "@/services/scans";
-import { getTeacherResultSet, getTeacherResultSheet } from "@/services/results";
+import {
+  getTeacherResultSet,
+  getTeacherResultSheet,
+  listTeacherResultSets,
+} from "@/services/results";
+import type { ResultSheet } from "@/types/result";
 
 export default async function TeacherResultDetailPage({
   params,
@@ -16,14 +22,30 @@ export default async function TeacherResultDetailPage({
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const resultSet = await getTeacherResultSet(id);
   const classLevel = resultSet && selectedClass(resultSet, query.class);
-  const [sheet, scans] = classLevel
-    ? await Promise.all([
-        getTeacherResultSheet(id, classLevel),
-        listClassScans("teacher", classScanFilter(resultSet, classLevel)),
-      ])
-    : [null, []];
+  if (!resultSet || !classLevel) {
+    redirect(safeResultsReturnHref(query.from, TEACHER_RESULTS_PATH));
+  }
+
+  const siblings = await listTeacherResultSets().then((sets) =>
+    resultSetsForClass(sets, resultSet, classLevel),
+  );
+
+  const [sheetParts, scans] = await Promise.all([
+    Promise.all(
+      siblings.map((set) =>
+        getTeacherResultSheet(set.id, classLevel).then((sheet) => sheet as ResultSheet | null),
+      ),
+    ),
+    listClassScans("teacher", {
+      schoolId: resultSet.school.id,
+      testNumber: resultSet.testNumber,
+      classLevel,
+    }),
+  ]);
+
+  const sheet = mergeClassSheets(sheetParts.filter((part): part is ResultSheet => part != null));
   // Deleted from admin / missing sheet — return to the test folder, not a hard 404.
-  if (!resultSet || !sheet) {
+  if (!sheet) {
     redirect(safeResultsReturnHref(query.from, TEACHER_RESULTS_PATH));
   }
 
@@ -40,7 +62,7 @@ export default async function TeacherResultDetailPage({
 
   return (
     <PortalResultSetView
-      key={`${resultSet.id}:${sheet.classLevel}`}
+      key={`${resultSet.id}:${sheet.classLevel}:all-sections`}
       resultSet={resultSet}
       sheet={sheet}
       scans={scans}

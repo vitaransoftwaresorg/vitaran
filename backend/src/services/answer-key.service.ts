@@ -388,12 +388,10 @@ export async function listSchoolTestsForResults(schoolId: string) {
   };
 
   const testNumbers = [...new Set(keys.map((key) => key.testNumber))].sort((a, b) => a - b);
+  // Only classes this school actually offers (not every catalog / leftover key class).
+  const enrolledProgramCodes = new Set(programCodes);
   const classLevels = [
-    ...new Set([
-      ...keys.map((key) => key.classLevel),
-      ...sections.map((section) => section.classLevel),
-      ...school.schoolPrograms.flatMap((row) => row.classes.map((cls) => cls.classLevel)),
-    ]),
+    ...new Set(school.schoolPrograms.flatMap((row) => row.classes.map((cls) => cls.classLevel))),
   ].sort((a, b) => a - b);
 
   const classSlots: Array<{
@@ -413,16 +411,36 @@ export async function listSchoolTestsForResults(schoolId: string) {
       row.classes.some((cls) => cls.classLevel === classLevel),
     )?.program.code ?? null;
 
+  const programOffersClass = (programCode: string, classLevel: number) =>
+    school.schoolPrograms.some(
+      (row) =>
+        row.program.code === programCode &&
+        row.classes.some((cls) => cls.classLevel === classLevel),
+    );
+
   for (const testNumber of testNumbers) {
     for (const classLevel of classLevels) {
-      const atLevel = sections.filter((section) => section.classLevel === classLevel);
+      const atLevel = sections.filter(
+        (section) =>
+          section.classLevel === classLevel &&
+          enrolledProgramCodes.has(section.program.code) &&
+          programOffersClass(section.program.code, classLevel),
+      );
       const fallbackProgram = classProgramFallback(classLevel);
 
       const resolved = (atLevel.length ? atLevel : [null]).map((section) => {
         const sectionId = section?.id ?? null;
         const sectionName = section?.name ?? null;
-        // Each section may run a different program — resolve Test ID from that program.
-        const programCode = section?.program.code ?? fallbackProgram;
+        // Each section may run a different program — only enrolled programs for this class.
+        const rawProgram = section?.program.code ?? fallbackProgram;
+        const programCode =
+          rawProgram &&
+          enrolledProgramCodes.has(rawProgram) &&
+          programOffersClass(rawProgram, classLevel)
+            ? rawProgram
+            : fallbackProgram && programOffersClass(fallbackProgram, classLevel)
+              ? fallbackProgram
+              : null;
         if (!programCode) {
           return { sectionId, sectionName, programCode: null as string | null, testId: "" };
         }

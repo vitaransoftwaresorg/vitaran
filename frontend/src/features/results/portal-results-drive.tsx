@@ -7,7 +7,6 @@ import { DriveBrowser, type DriveCrumb, type DriveItem } from "@/features/docume
 import type { ResultSet } from "@/types/result";
 import { formatDateTime, formatNumber } from "@/utils/format";
 import {
-  resultProgramLabel,
   resultSetHref,
   resultSheetDownloadHref,
   studentCount,
@@ -21,22 +20,62 @@ type PortalResultsDriveProps = {
   schoolCode?: string;
 };
 
-/** Label Class N, or Class N · Program when several programs share that class. */
-function classSheetName(set: ResultSet, classLevel: number, openSets: ResultSet[]) {
-  const sheet = set.classes.find((row) => row.classLevel === classLevel);
-  const base = sheet?.label?.trim() || `Class ${classLevel}`;
-  // Teacher-scoped labels already include the section (e.g. Class 8-B).
-  if (sheet?.label && /class\s*\d+/i.test(sheet.label) && /[-–]\s*[A-Z0-9]/i.test(sheet.label)) {
-    return sheet.label.trim();
+type ClassBucket = {
+  classLevel: number;
+  label: string;
+  sets: ResultSet[];
+  rowCount: number;
+  published: boolean;
+  updatedAt: string;
+  primary: ResultSet;
+};
+
+/** One Class N bucket — every program/section sheet for that class. */
+function classBuckets(openSets: ResultSet[]): ClassBucket[] {
+  const byLevel = new Map<number, ResultSet[]>();
+  for (const set of openSets) {
+    for (const sheet of set.classes) {
+      const list = byLevel.get(sheet.classLevel) ?? [];
+      list.push(set);
+      byLevel.set(sheet.classLevel, list);
+    }
   }
-  const programsAtClass = new Set(
-    openSets
-      .filter((item) => item.classes.some((row) => row.classLevel === classLevel))
-      .map((item) => item.program ?? item.programName ?? item.id),
-  );
-  if (programsAtClass.size <= 1) return base;
-  const program = resultProgramLabel(set);
-  return program ? `Class ${classLevel} · ${program}` : base;
+
+  return [...byLevel.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([classLevel, sets]) => {
+      const unique = [...new Map(sets.map((set) => [set.id, set])).values()];
+      const sheets = unique
+        .map((set) => set.classes.find((row) => row.classLevel === classLevel)!)
+        .filter(Boolean);
+      // Prefer a teacher section label (Class 8-B) when every sheet shares one.
+      const labels = [
+        ...new Set(
+          sheets
+            .map((sheet) => sheet.label?.trim())
+            .filter((label): label is string => Boolean(label)),
+        ),
+      ];
+      const sectionOnly =
+        labels.length === 1 &&
+        /class\s*\d+/i.test(labels[0]!) &&
+        /[-–]\s*[A-Z0-9]/i.test(labels[0]!);
+      const label = sectionOnly ? labels[0]! : `Class ${classLevel}`;
+      const rowCount = sheets.reduce((sum, sheet) => sum + sheet.rowCount, 0);
+      const classPublished =
+        unique.every((set) => set.published) && sheets.every((sheet) => sheet.published);
+      const latest = sheets.reduce((a, b) => (a.updatedAt >= b.updatedAt ? a : b));
+      const primary = unique.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!;
+      return {
+        classLevel,
+        label,
+        sets: unique,
+        rowCount,
+        published: classPublished,
+        updatedAt: latest.updatedAt,
+        primary,
+      };
+    });
 }
 
 /** School / teacher results: select a test, then open a class. No program step. */
@@ -71,32 +110,31 @@ export function PortalResultsDrive({ resultSets, basePath, schoolCode }: PortalR
     return query.size ? `${basePath}?${query}` : basePath;
   };
 
-  const sheetItem = (set: ResultSet, classLevel: number, name: string): DriveItem => {
-    const sheet = set.classes.find((row) => row.classLevel === classLevel)!;
-    const testFolder = resultsTestFolderHref(basePath, set.testNumber);
-    const view = resultSetHref(basePath, set.id, classLevel, school || undefined, testFolder);
-    const live = sheet.published && set.published;
+  const sheetItem = (bucket: ClassBucket): DriveItem => {
+    const { primary, classLevel, label, rowCount, published, updatedAt } = bucket;
+    const testFolder = resultsTestFolderHref(basePath, primary.testNumber);
+    const view = resultSetHref(basePath, primary.id, classLevel, school || undefined, testFolder);
     return {
-      id: `${set.id}:${classLevel}`,
-      name,
+      id: `class:${classLevel}`,
+      name: label,
       kind: "file",
       fileKind: "sheet",
-      href: live ? view : undefined,
-      blockedMessage: live
+      href: published ? view : undefined,
+      blockedMessage: published
         ? undefined
         : "Not Published. This result will open here once the admin publishes it.",
-      detail: live
-        ? studentCount(sheet.rowCount)
-        : `${studentCount(sheet.rowCount)} · Not Published`,
-      modified: live
-        ? `${wasEdited({ createdAt: set.createdAt, updatedAt: sheet.updatedAt }) ? "Updated" : "Published"} ${formatDateTime(sheet.updatedAt)}`
-        : `Not Published · ${formatDateTime(sheet.updatedAt)}`,
-      actions: live
+      detail: published
+        ? studentCount(rowCount)
+        : `${studentCount(rowCount)} · Not Published`,
+      modified: published
+        ? `${wasEdited({ createdAt: primary.createdAt, updatedAt }) ? "Updated" : "Published"} ${formatDateTime(updatedAt)}`
+        : `Not Published · ${formatDateTime(updatedAt)}`,
+      actions: published
         ? [
             { label: "View results & ranks", href: view, icon: "view" },
             {
               label: "Download sheet",
-              href: resultSheetDownloadHref(basePath, set.id, classLevel),
+              href: resultSheetDownloadHref(basePath, primary.id, classLevel),
               icon: "download",
               download: true,
             },
@@ -132,13 +170,10 @@ export function PortalResultsDrive({ resultSets, basePath, schoolCode }: PortalR
     // Step 1 — pick a test
     items = testNumbers.map((testNumber) => {
       const sets = resultSets.filter((set) => set.testNumber === testNumber);
-      // Count each program×class sheet (same class in two programs = two sheets).
-      const sheetCount = sets.reduce((total, set) => total + set.classes.length, 0);
-      const students = sets.reduce(
-        (total, set) => total + set.classes.reduce((sum, row) => sum + row.rowCount, 0),
-        0,
-      );
-      const anyLive = sets.some((set) => set.published && set.classes.some((row) => row.published));
+      const buckets = classBuckets(sets);
+      const students = buckets.reduce((total, bucket) => total + bucket.rowCount, 0);
+      const anyLive = buckets.some((bucket) => bucket.published);
+      const sheetCount = buckets.length;
       return {
         id: `test:${testNumber}`,
         name: `Test ${testNumber}`,
@@ -153,22 +188,19 @@ export function PortalResultsDrive({ resultSets, basePath, schoolCode }: PortalR
       };
     });
   } else {
-    // Step 2 — one row per result set × class (different programs keep separate sheets).
-    items = openSets
-      .flatMap((set) =>
-        set.classes.map((sheet) =>
-          sheetItem(set, sheet.classLevel, classSheetName(set, sheet.classLevel, openSets)),
-        ),
-      )
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    // Step 2 — one Class N row (all programs / sections for that class).
+    items = classBuckets(openSets).map(sheetItem);
     emptyText = "No classes in this test yet.";
   }
 
-  const searchItems = resultSets.flatMap((set) =>
-    set.classes.map((row) =>
-      sheetItem(set, row.classLevel, `Test ${set.testNumber} · ${row.label || `Class ${row.classLevel}`}`),
-    ),
-  );
+  const searchItems = testNumbers.flatMap((testNumber) => {
+    const sets = resultSets.filter((set) => set.testNumber === testNumber);
+    return classBuckets(sets).map((bucket) => ({
+      ...sheetItem(bucket),
+      id: `search:${testNumber}:${bucket.classLevel}`,
+      name: `Test ${testNumber} · ${bucket.label}`,
+    }));
+  });
 
   return (
     <DriveBrowser

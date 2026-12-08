@@ -285,6 +285,8 @@ type ClassResultsBoardProps = {
   columns: string[];
   sheet: ResultSheet | null;
   resultSet: ResultSet | null;
+  /** All enrolled-program result sets for this class (save/assign/delete route per program). */
+  classResultSets?: ResultSet[];
   school: DriveSchool;
   programs: LearningProgram[];
   path: DrivePath & {
@@ -306,6 +308,7 @@ export function ClassResultsBoard({
   columns: columnsProp,
   sheet,
   resultSet,
+  classResultSets = [],
   school,
   programs,
   path,
@@ -319,6 +322,17 @@ export function ClassResultsBoard({
     () => ensureRankColumns(columnsProp, [], path.classLevel).columns,
     [columnsProp, path.classLevel],
   );
+  const setsAtClass = useMemo(() => {
+    if (classResultSets.length > 0) return classResultSets;
+    return resultSet ? [resultSet] : [];
+  }, [classResultSets, resultSet]);
+  const setByProgram = useMemo(() => {
+    const map = new Map<string, ResultSet>();
+    for (const set of setsAtClass) {
+      if (set.program) map.set(set.program, set);
+    }
+    return map;
+  }, [setsAtClass]);
   const cardTarget =
     resultSet && sheet ? { resultSetId: resultSet.id, classLevel: path.classLevel } : null;
   /** Rank cards come from saved results, so only students with saved marks get one. */
@@ -520,48 +534,115 @@ export function ClassResultsBoard({
     );
   }
 
+  const isPlaceholderTestId = (value: string | null | undefined) => {
+    const id = value?.trim() ?? "";
+    return !id || id === "-" || /^T-\d+$/i.test(id);
+  };
+
   /** Prefer a real OMR/answer-key test ID over placeholders like "T-2". */
   const classTestId = (() => {
-    const placeholder = (value: string | null | undefined) => {
-      const id = value?.trim() ?? "";
-      return !id || id === "-" || /^T-\d+$/i.test(id);
-    };
-    if (resolvedTestId?.trim() && !placeholder(resolvedTestId)) return resolvedTestId.trim();
-    const fromScans = scans.map((scan) => scan.testId?.trim()).find((id) => id && !placeholder(id));
+    if (resolvedTestId?.trim() && !isPlaceholderTestId(resolvedTestId)) {
+      return resolvedTestId.trim();
+    }
+    const fromScans = scans
+      .map((scan) => scan.testId?.trim())
+      .find((id) => id && !isPlaceholderTestId(id));
     if (fromScans) return fromScans;
     const fromSet = resultSet?.testId?.trim();
-    if (fromSet && !placeholder(fromSet)) return fromSet;
+    if (fromSet && !isPlaceholderTestId(fromSet)) return fromSet;
     return "";
   })();
+
+  /** Result set that owns this board row (roster program, else primary). */
+  const setForRow = useCallback(
+    (rowKey: string) => {
+      const student = byId.get(rowKey);
+      if (student?.programCode) {
+        const match = setByProgram.get(student.programCode);
+        if (match) return match;
+      }
+      return resultSet ?? setsAtClass[0] ?? null;
+    },
+    [byId, setByProgram, resultSet, setsAtClass],
+  );
+
+  const testIdForProgram = useCallback(
+    (programCode: string | undefined) => {
+      if (programCode) {
+        const fromSection = sectionTestIds.find(
+          (row) =>
+            row.programCode === programCode && !isPlaceholderTestId(row.testId),
+        )?.testId;
+        if (fromSection) return fromSection.trim();
+        const fromSet = setByProgram.get(programCode)?.testId?.trim();
+        if (fromSet && !isPlaceholderTestId(fromSet)) return fromSet;
+      }
+      return classTestId;
+    },
+    [sectionTestIds, setByProgram, classTestId],
+  );
 
   function save() {
     if (rows.length === 0) {
       toast.error("No students in this class");
       return;
     }
-    if (!classTestId) {
-      toast.error("No Test ID for this class — add an answer key first");
-      return;
-    }
     startTransition(async () => {
-      const programFields = resultProgramFields(school, programs, path.program);
-      const result = await saveManualResultAction({
-        schoolId: path.schoolId,
-        ...programFields,
-        testId: classTestId,
-        testNumber: path.testNumber,
-        classLevel: path.classLevel,
-        resultSetId: resultSet?.id,
-        columns,
-        rows: rows.map((row, position) =>
-          row.cells.map((cell, index) =>
-            roles[index] === "serial" ? position + 1 : toCell(cell),
-          ),
-        ),
+      // Split the class table by student program so each ResultSet stays program-scoped.
+      const groups = new Map<
+        string,
+        { program?: string; rows: ResultCell[][]; resultSetId?: string }
+      >();
+      const fallbackProgram =
+        path.program ??
+        resultSet?.program ??
+        setsAtClass[0]?.program ??
+        students[0]?.programCode;
+
+      rows.forEach((row) => {
+        const student = byId.get(row.key);
+        const program = student?.programCode || fallbackProgram || undefined;
+        const key = program ?? "__default__";
+        const existing = groups.get(key);
+        const cells = row.cells.map((cell, index) =>
+          roles[index] === "serial" ? null : toCell(cell),
+        );
+        if (existing) {
+          existing.rows.push(cells);
+          return;
+        }
+        groups.set(key, {
+          program,
+          rows: [cells],
+          resultSetId: (program ? setByProgram.get(program) : undefined)?.id ?? resultSet?.id,
+        });
       });
-      if (!result.ok) {
-        toast.error(result.message);
-        return;
+
+      for (const group of groups.values()) {
+        const testId = testIdForProgram(group.program);
+        if (!testId) {
+          toast.error("No Test ID for this class — add an answer key first");
+          return;
+        }
+        const programFields = resultProgramFields(school, programs, group.program);
+        const result = await saveManualResultAction({
+          schoolId: path.schoolId,
+          ...programFields,
+          testId,
+          testNumber: path.testNumber,
+          classLevel: path.classLevel,
+          resultSetId: group.resultSetId,
+          columns,
+          rows: group.rows.map((cells, position) =>
+            cells.map((cell, index) =>
+              roles[index] === "serial" ? position + 1 : cell,
+            ),
+          ),
+        });
+        if (!result.ok) {
+          toast.error(result.message);
+          return;
+        }
       }
       toast.success("Results saved");
       router.push(backHref);
@@ -683,12 +764,12 @@ export function ClassResultsBoard({
                   <TableHead className="text-center text-xs font-bold uppercase">
                     OMR
                   </TableHead>
-                  {resultSet ? (
+                  {setsAtClass.length > 0 ? (
                     <TableHead className="text-center text-xs font-bold uppercase">
                       Assign
                     </TableHead>
                   ) : null}
-                  {resultSet && sheet ? (
+                  {setsAtClass.length > 0 && sheet ? (
                     <TableHead className="w-14 text-center text-xs font-bold uppercase">
                       Delete
                     </TableHead>
@@ -706,6 +787,11 @@ export function ClassResultsBoard({
                   const hasResults = rowHasMarkCells(row.cells, roles);
                   // Never show OMR on blank result rows — only when marks exist.
                   const showOmr = hasResults;
+                  const rowSet = setForRow(row.key);
+                  const rowCardTarget =
+                    rowSet && sheet
+                      ? { resultSetId: rowSet.id, classLevel: path.classLevel }
+                      : null;
                   const sourceMatchIndex = isWalkIn
                     ? row.key.startsWith("walk-in:blank:")
                       ? (blankNameMatchIndex.get(row.key) ?? 0)
@@ -780,7 +866,7 @@ export function ClassResultsBoard({
                       <RankCardCell
                         target={
                           savedRolls.has(foldRoll(row.cells[roles.indexOf("roll")]))
-                            ? cardTarget
+                            ? rowCardTarget
                             : null
                         }
                         roll={cellText(row.cells[roles.indexOf("roll")])}
@@ -790,27 +876,31 @@ export function ClassResultsBoard({
                     <TableCell className="px-1.5 py-1 text-center">
                       <OmrCell scan={showOmr ? scanByRowKey.get(row.key) : undefined} />
                     </TableCell>
-                    {resultSet ? (
+                    {setsAtClass.length > 0 ? (
                       <TableCell className="px-1.5 py-1 text-center">
-                        {needsAssign ? (
+                        {needsAssign && rowSet ? (
                           <AssignWalkInRollButton
-                            resultSetId={resultSet.id}
+                            resultSetId={rowSet.id}
                             classLevel={path.classLevel}
                             sourceRoll={sourceRoll}
                             sourceName={sourceName}
                             sourceMatchIndex={sourceMatchIndex}
-                            emptyTargets={emptyTargets}
+                            emptyTargets={emptyTargets.filter(
+                              (student) =>
+                                !rowSet.program || student.programCode === rowSet.program,
+                            )}
                           />
                         ) : (
                           <span className="text-neutral-300">—</span>
                         )}
                       </TableCell>
                     ) : null}
-                    {resultSet && sheet ? (
+                    {setsAtClass.length > 0 && sheet ? (
                       <TableCell className="px-1.5 py-1 text-center">
-                        {(sourceRoll ? savedRolls.has(foldRoll(sourceRoll)) : isWalkIn) ? (
+                        {(sourceRoll ? savedRolls.has(foldRoll(sourceRoll)) : isWalkIn) &&
+                        rowSet ? (
                           <DeleteStudentResultButton
-                            resultSetId={resultSet.id}
+                            resultSetId={rowSet.id}
                             classLevel={path.classLevel}
                             roll={sourceRoll}
                             name={sourceName}
