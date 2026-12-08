@@ -42,7 +42,7 @@ import { saveManualResultAction } from "./actions";
 import { AssignWalkInRollButton } from "./assign-walk-in-roll";
 import { ClassSheetExports } from "./class-sheet-exports";
 import { DeleteStudentResultButton } from "./delete-student-result";
-import { matchClassScansToRows, unmatchedBlankScans } from "./match-class-scan";
+import { matchClassScansToRows } from "./match-class-scan";
 import { OmrCell } from "./omr-files";
 import { RankCardCell } from "./rank-card-files";
 import type { DrivePath, DriveSchool } from "./drive-path";
@@ -232,36 +232,6 @@ function buildRows(
   return [...rankedRoster, ...byRank(columns, scoredWalkIns, classLevel)];
 }
 
-/** Blank OMRs with no sheet row yet — one walk-in each so Assign works (all schools). */
-function withUnmatchedBlankScanWalkIns(
-  columns: string[],
-  rows: BoardRow[],
-  scans: ClassScan[],
-  classLevel: number,
-): BoardRow[] {
-  const roles = columns.map(columnRole);
-  const rollCol = roles.indexOf("roll");
-  const nameCol = roles.indexOf("name");
-  const classCol = roles.indexOf("class");
-  const matched = matchClassScansToRows(
-    scans,
-    rows.map((row) => ({
-      key: row.key,
-      roll: rollCol >= 0 ? cellText(row.cells[rollCol]) : "",
-      name: nameCol >= 0 ? cellText(row.cells[nameCol]) : "",
-    })),
-  );
-  const extras = unmatchedBlankScans(scans, matched).map((scan) => {
-    const cells = columns.map(() => null as ResultCell);
-    if (nameCol >= 0) cells[nameCol] = scan.studentName.trim() || null;
-    if (rollCol >= 0) cells[rollCol] = null;
-    if (classCol >= 0) cells[classCol] = String(classLevel);
-    return { key: `walk-in:blank-scan:${scan.id}`, cells };
-  });
-  if (extras.length === 0) return rows;
-  return [...rows, ...extras];
-}
-
 /** Highest total first (class rank order); students without marks go last. */
 function byRank(columns: string[], rows: BoardRow[], classLevel: number) {
   const totalCol = columns.map(columnRole).indexOf("total");
@@ -367,12 +337,7 @@ export function ClassResultsBoard({
   }, [sheet]);
   const router = useRouter();
   const [rows, setRows] = useState(() =>
-    withUnmatchedBlankScanWalkIns(
-      columns,
-      buildRows(columns, students, sheet, path.classLevel),
-      scans,
-      path.classLevel,
-    ),
+    buildRows(columns, students, sheet, path.classLevel),
   );
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
@@ -409,15 +374,8 @@ export function ClassResultsBoard({
   // Skip while local edits are pending so typing isn't interrupted.
   useEffect(() => {
     if (dirtyRef.current) return;
-    setRows(
-      withUnmatchedBlankScanWalkIns(
-        columns,
-        buildRows(columns, students, sheet, path.classLevel),
-        scans,
-        path.classLevel,
-      ),
-    );
-  }, [columns, students, sheet, path.classLevel, scans]);
+    setRows(buildRows(columns, students, sheet, path.classLevel));
+  }, [columns, students, sheet, path.classLevel]);
 
   const roles = useMemo(() => columns.map(columnRole), [columns]);
   const rollCol = roles.indexOf("roll");
@@ -456,24 +414,19 @@ export function ClassResultsBoard({
     return indexes;
   }, [rows, nameCol]);
   /** One OMR per row — blank rolls match by name only (never share one blank scan). */
-  const scanByRowKey = useMemo(() => {
-    const matched = matchClassScansToRows(
-      scans,
-      rows.map((row) => ({
-        key: row.key,
-        roll: rollCol >= 0 ? cellText(row.cells[rollCol]) : "",
-        name: nameCol >= 0 ? cellText(row.cells[nameCol]) : "",
-        blankNameIndex: blankNameMatchIndex.get(row.key),
-      })),
-    );
-    const byId = new Map(scans.map((scan) => [scan.id, scan]));
-    for (const row of rows) {
-      if (!row.key.startsWith("walk-in:blank-scan:")) continue;
-      const scan = byId.get(row.key.slice("walk-in:blank-scan:".length));
-      if (scan) matched.set(row.key, scan);
-    }
-    return matched;
-  }, [scans, rows, rollCol, nameCol, blankNameMatchIndex]);
+  const scanByRowKey = useMemo(
+    () =>
+      matchClassScansToRows(
+        scans,
+        rows.map((row) => ({
+          key: row.key,
+          roll: rollCol >= 0 ? cellText(row.cells[rollCol]) : "",
+          name: nameCol >= 0 ? cellText(row.cells[nameCol]) : "",
+          blankNameIndex: blankNameMatchIndex.get(row.key),
+        })),
+      ),
+    [scans, rows, rollCol, nameCol, blankNameMatchIndex],
+  );
   const visibleRows = useMemo(
     () =>
       rows
@@ -751,10 +704,8 @@ export function ClassResultsBoard({
                   // but they must keep Assign so the operator can bind a registration.
                   const needsAssign = isWalkIn || !foldRoll(sourceRoll);
                   const hasResults = rowHasMarkCells(row.cells, roles);
-                  // Never show OMR on blank result rows — only when marks exist, or a
-                  // blank-scan walk-in waiting to be assigned.
-                  const showOmr =
-                    hasResults || row.key.startsWith("walk-in:blank-scan:");
+                  // Never show OMR on blank result rows — only when marks exist.
+                  const showOmr = hasResults;
                   const sourceMatchIndex = isWalkIn
                     ? row.key.startsWith("walk-in:blank:")
                       ? (blankNameMatchIndex.get(row.key) ?? 0)

@@ -61,12 +61,3 @@ export function matchClassScansToRows(
 
   return matched;
 }
-
-/** Blank-roll scans that did not attach to any result row (for enter-board Assign). */
-export function unmatchedBlankScans(
-  scans: ClassScan[],
-  matched: Map<string, ClassScan>,
-): ClassScan[] {
-  const used = new Set([...matched.values()].map((scan) => scan.id));
-  return scans.filter((scan) => !foldRoll(scan.rollNo) && !used.has(scan.id));
-}
