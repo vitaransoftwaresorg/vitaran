@@ -4,11 +4,6 @@ import { fileURLToPath } from "node:url";
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  // VPS deploy sets NEXT_DEPLOYMENT_ID at build time so clients hard-refresh after
-  // cutover instead of loading stale JS chunks (blank / black page).
-  ...(process.env.NEXT_DEPLOYMENT_ID
-    ? { deploymentId: process.env.NEXT_DEPLOYMENT_ID }
-    : {}),
   poweredByHeader: false,
   agentRules: false,
   serverExternalPackages: ["pdfjs-dist"],

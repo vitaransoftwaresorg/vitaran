@@ -3,8 +3,6 @@
  * Deploy with: pm2 startOrReload /srv/apps/vitaranlearning/ecosystem.config.cjs --only vitaranlearning-api
  *              pm2 startOrReload /srv/apps/vitaranlearning/ecosystem.config.cjs --only vitaranlearning-web
  * Never use `pm2 restart all` for app deploys.
- *
- * Deploy builds API to dist.ready and web in ~/vitaran-frontend-build, then swaps.
  */
 module.exports = {
   apps: [
@@ -23,8 +21,6 @@ module.exports = {
         OMR_DATA_DIR: "/srv/apps/vitaranlearning/backend/data/omr",
       },
       max_memory_restart: "5G",
-      kill_timeout: 10_000,
-      listen_timeout: 15_000,
       time: true,
       error_file: "/home/icape/.pm2/logs/vitaranlearning-api-error.log",
       out_file: "/home/icape/.pm2/logs/vitaranlearning-api-out.log",
@@ -43,8 +39,6 @@ module.exports = {
         PORT: "3001",
       },
       max_memory_restart: "1G",
-      kill_timeout: 10_000,
-      listen_timeout: 15_000,
       time: true,
       error_file: "/home/icape/.pm2/logs/vitaranlearning-web-error.log",
       out_file: "/home/icape/.pm2/logs/vitaranlearning-web-out.log",
