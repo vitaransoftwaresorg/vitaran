@@ -30,8 +30,6 @@ type ClassDriveRow = {
   classLevel: number;
   program?: string;
   programTitle: string;
-  sectionId?: string | null;
-  sectionName?: string | null;
   label: string;
 };
 
@@ -72,8 +70,8 @@ function titleForProgram(
 }
 
 /**
- * One drive row per class — unless sections/programs differ for that class.
- * Different Test IDs / programs → Class 8 · Section A, Class 8 · Section B (or · Program).
+ * One drive row per class. When the same class has sheets in more than one
+ * program, show Class N · Program (never split into Section A / Section B rows).
  */
 function classDriveRows(
   school: DriveSchool | undefined,
@@ -104,35 +102,7 @@ function classDriveRows(
       (item) => item.testNumber === testNumber && item.classLevel === classLevel,
     );
 
-    // Answer keys: different Test IDs (often different section programs) → one row per section.
-    if (slot && slot.rows.length > 1) {
-      for (const row of slot.rows) {
-        const program = row.programCode ?? slot.programCode ?? undefined;
-        if (
-          school?.type === "CUSTOMIZED" &&
-          program &&
-          isRegularProgramCode(program, programs)
-        ) {
-          continue;
-        }
-        const programTitle = titleForProgram(program, programs, school);
-        const sectionLabel = row.sectionName?.trim();
-        rows.push({
-          key: `${classLevel}:${program ?? ""}:${row.sectionId ?? ""}`,
-          classLevel,
-          program,
-          programTitle,
-          sectionId: row.sectionId,
-          sectionName: row.sectionName,
-          label: sectionLabel
-            ? `Class ${classLevel} · Section ${sectionLabel}`
-            : `Class ${classLevel} · ${programTitle}`,
-        });
-      }
-      continue;
-    }
-
-    // Programs with a sheet and/or enrolled at this class.
+    // Programs with a sheet and/or enrolled at this class (ignore section rows).
     const programsAt = new Map<string, string>();
     for (const set of schoolSets) {
       if (!set.classes.some((row) => row.classLevel === classLevel)) continue;
@@ -150,9 +120,18 @@ function classDriveRows(
         programsAt.set(offering.code, titleForProgram(offering.code, programs, school, offering.name));
       }
     }
-    const slotProgram = slot?.programCode ?? slot?.rows[0]?.programCode ?? undefined;
-    if (slotProgram && !programsAt.has(slotProgram)) {
-      programsAt.set(slotProgram, titleForProgram(slotProgram, programs, school));
+    // Slot may list several section programs — collect distinct programs only.
+    if (slot) {
+      const codes = [
+        slot.programCode,
+        ...slot.rows.map((row) => row.programCode),
+      ].filter((code): code is string => Boolean(code));
+      for (const code of codes) {
+        if (school?.type === "CUSTOMIZED" && isRegularProgramCode(code, programs)) continue;
+        if (!programsAt.has(code)) {
+          programsAt.set(code, titleForProgram(code, programs, school));
+        }
+      }
     }
 
     if (programsAt.size > 1) {
@@ -169,7 +148,7 @@ function classDriveRows(
     }
 
     const only = [...programsAt.entries()][0];
-    const program = only?.[0] ?? slotProgram;
+    const program = only?.[0] ?? slot?.programCode ?? undefined;
     const programTitle = only?.[1] ?? titleForProgram(program, programs, school);
     rows.push({
       key: String(classLevel),
@@ -272,7 +251,6 @@ export function ResultsDrive({
         program: row.program,
         testNumber,
         classLevel: row.classLevel,
-        sectionId: row.sectionId,
       });
 
       if (!sheet || !resultSet) {
