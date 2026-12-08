@@ -7,7 +7,8 @@
 set -euo pipefail
 
 ROOT="/srv/apps/vitaranlearning"
-STAGE="/srv/apps/vitaranlearning-stage"
+# Must live under ROOT — deploy user can write here, not necessarily /srv/apps/.
+STAGE="${ROOT}/.deploy-stage"
 WEB_PORT="${WEB_PORT:-3001}"
 API_PORT="${API_PORT:-8080}"
 
@@ -20,7 +21,7 @@ cd "$ROOT"
 # Match origin/main on the live tree (source only). Keep durable env + OMR data.
 git fetch origin main
 git reset --hard origin/main
-git clean -fd -e backend/.env -e frontend/.env.production -e backend/data
+git clean -fd -e backend/.env -e frontend/.env.production -e backend/data -e .deploy-stage
 rm -f frontend/.env.local
 
 if [ ! -f frontend/.env.production ] || [ ! -f backend/.env ]; then
@@ -36,6 +37,7 @@ mkdir -p "$STAGE"
 # Mirror source into STAGE without touching live node_modules / .next / dist.
 rsync -a --delete \
   --exclude '.git/' \
+  --exclude '.deploy-stage/' \
   --exclude 'backend/node_modules/' \
   --exclude 'backend/dist/' \
   --exclude 'backend/data/' \
