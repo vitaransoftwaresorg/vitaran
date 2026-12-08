@@ -7,8 +7,8 @@
 set -euo pipefail
 
 ROOT="/srv/apps/vitaranlearning"
-# Must live under ROOT — deploy user can write here, not necessarily /srv/apps/.
-STAGE="${ROOT}/.deploy-stage"
+# Outside the git tree so git clean / rsync never race npm installs.
+STAGE="${HOME}/vitaranlearning-stage"
 
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 # shellcheck disable=SC1091
@@ -34,7 +34,7 @@ cd "$ROOT"
 # Match origin/main on the live tree (source only). Keep durable env + OMR data.
 git fetch origin main
 git reset --hard origin/main
-git clean -fd -e backend/.env -e frontend/.env.production -e backend/data -e .deploy-stage
+git clean -fd -e backend/.env -e frontend/.env.production -e backend/data
 rm -f frontend/.env.local
 
 if [ ! -f frontend/.env.production ] || [ ! -f backend/.env ]; then
@@ -59,7 +59,6 @@ mkdir -p "$STAGE"
 # Mirror source into STAGE without touching live node_modules / .next / dist.
 rsync -a --delete \
   --exclude '.git/' \
-  --exclude '.deploy-stage/' \
   --exclude 'backend/node_modules/' \
   --exclude 'backend/dist/' \
   --exclude 'backend/data/' \
@@ -78,9 +77,8 @@ cp "$ROOT/frontend/.env.production" "$STAGE/frontend/.env.production"
 
 echo "==> Building API in stage"
 cd "$STAGE/backend"
-# Fresh install — leftover stage node_modules can make npm ci fail with ENOTEMPTY.
 rm -rf node_modules
-npm ci
+npm ci --no-fund --no-audit
 npx prisma migrate deploy
 npm run build
 test -f dist/server.js
@@ -88,7 +86,7 @@ test -f dist/server.js
 echo "==> Building web in stage"
 cd "$STAGE/frontend"
 rm -rf node_modules .next
-npm ci
+npm ci --no-fund --no-audit
 # Bake deployment id so browsers hard-refresh when chunks change after cutover.
 NEXT_DEPLOYMENT_ID="$DEPLOY_ID" NODE_ENV=production npm run build
 test -f .next/BUILD_ID
