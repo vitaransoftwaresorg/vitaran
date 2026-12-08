@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Offline deploy builds into .next.ready while live PM2 still serves .next.
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   // VPS deploy sets NEXT_DEPLOYMENT_ID at build time so clients hard-refresh after
   // cutover instead of loading stale JS chunks (blank / black page).
   ...(process.env.NEXT_DEPLOYMENT_ID

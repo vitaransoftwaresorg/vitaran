@@ -4,8 +4,7 @@
  *              pm2 startOrReload /srv/apps/vitaranlearning/ecosystem.config.cjs --only vitaranlearning-web
  * Never use `pm2 restart all` for app deploys.
  *
- * Builds happen in ~/vitaranlearning-stage (see scripts/vps-deploy.sh) so live
- * node_modules/.next/dist stay intact until cutover.
+ * Deploy builds into dist.ready / .next.ready then swaps (see scripts/vps-deploy.sh).
  */
 module.exports = {
   apps: [
