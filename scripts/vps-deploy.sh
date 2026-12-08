@@ -78,6 +78,8 @@ cp "$ROOT/frontend/.env.production" "$STAGE/frontend/.env.production"
 
 echo "==> Building API in stage"
 cd "$STAGE/backend"
+# Fresh install — leftover stage node_modules can make npm ci fail with ENOTEMPTY.
+rm -rf node_modules
 npm ci
 npx prisma migrate deploy
 npm run build
@@ -85,6 +87,7 @@ test -f dist/server.js
 
 echo "==> Building web in stage"
 cd "$STAGE/frontend"
+rm -rf node_modules .next
 npm ci
 # Bake deployment id so browsers hard-refresh when chunks change after cutover.
 NEXT_DEPLOYMENT_ID="$DEPLOY_ID" NODE_ENV=production npm run build
