@@ -8,6 +8,7 @@ import { DriveBrowser, type DriveCrumb, type DriveItem } from "@/features/docume
 import {
   classLevelsForOwner,
   customizedProgramCode,
+  programCodeForSchoolClass,
   programLabel,
   soleSchoolForCustomProgram,
   TYPE_LABELS,
@@ -121,11 +122,15 @@ export function AnswerKeysDrive({
   const inTest = path.testNumber !== undefined && !inCustomSchools;
 
   const addKey = (classLevel: number) => {
-    if (!curriculumProgram || path.testNumber === undefined) return;
+    if (path.testNumber === undefined) return;
+    const programForClass = schoolId
+      ? programCodeForSchoolClass(schoolForFolder, classLevel, curriculumProgram)
+      : curriculumProgram;
+    if (!programForClass) return;
     setCreatingClass(classLevel);
     startCreating(async () => {
       const result = await createAnswerKeyAction({
-        program: curriculumProgram,
+        program: programForClass,
         type: customProgram || schoolId ? "CUSTOMIZED" : "REGULAR",
         schoolId,
         testNumber: path.testNumber!,

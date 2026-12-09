@@ -201,27 +201,59 @@ export function classLevelsForOwner(
     name?: string;
     type?: string;
     programs?: string[];
-    offerings?: Array<{ classLevels: number[] }>;
+    offerings?: Array<{ code?: string; classLevels: number[] }>;
   }>,
   extra: Iterable<number> = [],
 ) {
+  const school = path.schoolId
+    ? schools.find((row) => row.id === path.schoolId)
+    : undefined;
+
+  // School folders (customized): every enrolled class across offerings — never a single
+  // catalog band like Primary 1–5 when the school runs 4–9.
+  if (school) {
+    const enrolled = school.offerings?.flatMap((row) => row.classLevels) ?? [];
+    if (enrolled.length > 0) {
+      return uniqueClassLevels(enrolled, extra);
+    }
+    const customCode = customizedProgramCode(school, programs);
+    const fromPrograms = (school.programs ?? []).flatMap((code) =>
+      classLevelsFromProgram(programs.find((row) => row.code === code)),
+    );
+    return uniqueClassLevels(
+      fromPrograms.length > 0
+        ? fromPrograms
+        : classLevelsFromProgram(
+            programs.find((row) => row.code === (customCode ?? path.program)),
+          ),
+      extra,
+    );
+  }
+
   if (path.program) {
     return uniqueClassLevels(
       classLevelsFromProgram(programs.find((row) => row.code === path.program)),
       extra,
     );
   }
-  const school = schools.find((row) => row.id === path.schoolId);
-  const enrolled = school?.offerings?.flatMap((row) => row.classLevels) ?? [];
-  const customCode = customizedProgramCode(school, programs);
-  return uniqueClassLevels(
-    enrolled.length > 0
-      ? enrolled
-      : classLevelsFromProgram(
-          programs.find((row) => row.code === (customCode ?? school?.programs?.[0])),
-        ),
-    extra,
-  );
+
+  return uniqueClassLevels(extra);
+}
+
+/** Program code that enrolls this class at the school; else fallback. */
+export function programCodeForSchoolClass(
+  school:
+    | {
+        programs?: string[];
+        offerings?: Array<{ code?: string; classLevels: number[] }>;
+      }
+    | undefined,
+  classLevel: number,
+  fallback?: string,
+) {
+  const match = school?.offerings?.find((row) => row.classLevels.includes(classLevel));
+  if (match?.code) return match.code;
+  return fallback ?? school?.programs?.[0];
 }
 
 /** Known labels for seeded subject codes; anything else is title-cased. */
