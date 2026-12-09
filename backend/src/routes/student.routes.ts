@@ -25,6 +25,8 @@ import {
   getStudentPerformance,
   getStudentProfilePdf,
   getStudentProfilesPdf,
+  getSchoolRosterPdf,
+  getAdminSchoolRosterPdf,
   getStudentRankCardsPdf,
   getStudentReportCardPdf,
   getStudentsReportCardsPdf,
@@ -60,6 +62,7 @@ import {
   classReportCardsQuerySchema,
   studentIdParamsSchema,
   studentProfilesPdfQuerySchema,
+  rosterPdfQuerySchema,
   studentReportCardsQuerySchema,
   updateStudentSchema,
 } from "../schemas/student.schema.js";
@@ -68,6 +71,7 @@ const validateStudentId = validate(studentIdParamsSchema, "params");
 const validateProfileIds = validate(studentProfilesPdfQuerySchema, "query");
 const validateReportCards = validate(studentReportCardsQuerySchema, "query");
 const validateClassReportCards = validate(classReportCardsQuerySchema, "query");
+const validateRosterPdf = validate(rosterPdfQuerySchema, "query");
 const schoolIdParams = z.object({ schoolId: z.uuid() });
 const schoolStudentParams = z.object({ schoolId: z.uuid(), id: z.uuid() });
 
@@ -83,6 +87,7 @@ schoolStudentRouter.get(
 schoolStudentRouter.get("/", validate(listStudentsQuerySchema, "query"), listStudents);
 schoolStudentRouter.post("/", validate(createStudentSchema), createStudent);
 schoolStudentRouter.post("/bulk", validate(createStudentsBulkSchema), createStudentsBulk);
+schoolStudentRouter.get("/roster-pdf", validateRosterPdf, getSchoolRosterPdf);
 schoolStudentRouter.get("/profiles/pdf", validateProfileIds, getStudentProfilesPdf);
 schoolStudentRouter.get("/report-cards", validateClassReportCards, getStudentsReportCardsPdf);
 schoolStudentRouter.get("/:id", validateStudentId, getStudent);
@@ -134,6 +139,12 @@ adminSchoolStudentRouter.post(
   validate(schoolIdParams, "params"),
   validate(createStudentsBulkSchema),
   createAdminSchoolStudentsBulk,
+);
+adminSchoolStudentRouter.get(
+  "/roster-pdf",
+  validate(schoolIdParams, "params"),
+  validateRosterPdf,
+  getAdminSchoolRosterPdf,
 );
 adminSchoolStudentRouter.delete(
   "/sections/:sectionId",

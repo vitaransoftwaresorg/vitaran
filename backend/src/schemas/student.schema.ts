@@ -98,6 +98,11 @@ export const studentIdParamsSchema = z.object({
 });
 
 /** `ids` is a comma-separated list, in print order. */
+/** Optional class filter for school / class roster PDF. */
+export const rosterPdfQuerySchema = z.object({
+  classLevel: z.coerce.number().int().min(1).max(12).optional(),
+});
+
 export const studentProfilesPdfQuerySchema = z.object({
   ids: z
     .string()

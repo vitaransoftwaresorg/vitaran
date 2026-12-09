@@ -385,6 +385,23 @@ export function fetchTeacherStudentsReportCards(
   return teacherFetch(`/teacher/students/report-cards?${reportCardsQuery(kind, { ids, subject, test })}`);
 }
 
+/** School-wide or one-class (all sections) roster PDF. */
+export function fetchAdminSchoolRosterPdf(schoolId: string, classLevel?: number) {
+  const search = new URLSearchParams();
+  if (classLevel != null) search.set("classLevel", String(classLevel));
+  const q = search.toString();
+  return adminFetch(
+    `/schools/${encodeURIComponent(schoolId)}/students/roster-pdf${q ? `?${q}` : ""}`,
+  );
+}
+
+export function fetchSchoolRosterPdf(classLevel?: number) {
+  const search = new URLSearchParams();
+  if (classLevel != null) search.set("classLevel", String(classLevel));
+  const q = search.toString();
+  return schoolFetch(`/school/students/roster-pdf${q ? `?${q}` : ""}`);
+}
+
 /** `ids` is a comma-separated list of student ids, in print order. */
 export function fetchAdminStudentProfilesPdf(ids: string) {
   return adminFetch(`/students/profiles/pdf?ids=${encodeURIComponent(ids)}`);
