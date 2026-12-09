@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useSetDrivePathCrumbs } from "@/components/layout/drive-path-context";
 import {
-  readAnswerKeysFolderCrumbs,
+  readSchoolKeysFolderCrumbs,
   writeAnswerKeysFolderTrail,
 } from "@/features/answer-keys/drive-path";
 import { SCHOOL_KEYS_PATH } from "@/features/answer-keys/constants";
@@ -44,7 +44,7 @@ export function SchoolKeyNavTrail({
     // Class-wise school keys — nav shows Class N (not section-specific).
     const classLabel = `Class ${classLevel}`;
 
-    const stored = readAnswerKeysFolderCrumbs();
+    const stored = readSchoolKeysFolderCrumbs();
     const hasTest = stored.some((crumb) => crumb.label === `Test ${testNumber}`);
     const trail = hasTest
       ? [

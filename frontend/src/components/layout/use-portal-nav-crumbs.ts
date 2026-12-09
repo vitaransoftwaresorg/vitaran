@@ -11,6 +11,7 @@ import {
 import {
   isAnswerKeyEditorPath,
   readAnswerKeysReturnHref,
+  readSchoolKeysReturnHref,
 } from "@/features/answer-keys/drive-path";
 import { readResultsReturnHref } from "@/features/results/portal-drive-path";
 
@@ -115,7 +116,13 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
   const searchParams = useSearchParams();
   const driveCrumbs = useDrivePathCrumbs();
   const hasClientStore = useHasClientStore();
-  const answerKeysReturnHref = hasClientStore ? readAnswerKeysReturnHref() : null;
+  const isSchoolKeysArea =
+    pathname.includes("/school-keys") || pathname.startsWith("/admin/school-keys");
+  const answerKeysReturnHref = hasClientStore
+    ? isSchoolKeysArea
+      ? readSchoolKeysReturnHref()
+      : readAnswerKeysReturnHref()
+    : null;
   const resultsReturnHref = hasClientStore ? readResultsReturnHref() : null;
   // School Keys editor keeps school id in ?from=, not in the answers path.
   const schoolIdFromReturn =

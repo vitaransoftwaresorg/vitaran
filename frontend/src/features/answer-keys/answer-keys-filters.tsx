@@ -25,7 +25,9 @@ type AnswerKeysFiltersProps = {
 function hrefFor(path: DrivePath, programs: LearningProgram[] = []) {
   const params = new URLSearchParams();
   const programType = programs.find((program) => program.code === path.program)?.type;
-  const type = programType ?? (path.schoolId ? "CUSTOMIZED" : path.program ? "REGULAR" : undefined);
+  const type = path.schoolId
+    ? "CUSTOMIZED"
+    : programType ?? (path.program ? "REGULAR" : undefined);
   if (type) params.set("type", type);
   if (path.program) params.set("program", path.program);
   if (path.schoolId) params.set("school", path.schoolId);

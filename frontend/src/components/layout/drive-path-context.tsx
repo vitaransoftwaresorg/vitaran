@@ -13,6 +13,7 @@ import { usePathname } from "next/navigation";
 import {
   isAnswerKeyEditorPath,
   readAnswerKeysFolderCrumbs,
+  readSchoolKeysFolderCrumbs,
   writeAnswerKeysFolderTrail,
 } from "@/features/answer-keys/drive-path";
 import {
@@ -62,7 +63,11 @@ export function DrivePathProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isAnswerKeyEditorPath(pathname)) {
       // Keep folder trail when opening Enter answers / Edit — don't wipe to "Answers".
-      setCrumbsState(readAnswerKeysFolderCrumbs());
+      setCrumbsState(
+        pathname.includes("/school-keys/")
+          ? readSchoolKeysFolderCrumbs()
+          : readAnswerKeysFolderCrumbs(),
+      );
       return;
     }
     if (isResultDetailPath(pathname)) {

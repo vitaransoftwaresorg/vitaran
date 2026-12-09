@@ -24,6 +24,8 @@ export const DRIVE_TESTS = Array.from({ length: 18 }, (_, index) => index + 1);
 
 export const ANSWER_KEYS_FOLDER_STORAGE = "vitaran:answer-keys-folder";
 export const ANSWER_KEYS_FOLDER_CRUMBS = "vitaran:answer-keys-folder-crumbs";
+export const SCHOOL_KEYS_FOLDER_STORAGE = "vitaran:school-keys-folder";
+export const SCHOOL_KEYS_FOLDER_CRUMBS = "vitaran:school-keys-folder-crumbs";
 
 export type AnswerKeysFolderCrumb = { label: string; href: string };
 
@@ -33,7 +35,10 @@ export function answerKeysFolderHref(
 ) {
   const params = new URLSearchParams();
   const programType = programs.find((program) => program.code === path.program)?.type;
-  const type = programType ?? (path.schoolId ? "CUSTOMIZED" : path.program ? "REGULAR" : undefined);
+  // School folders are always customized — never inherit REGULAR from an enrolled catalog code.
+  const type = path.schoolId
+    ? "CUSTOMIZED"
+    : programType ?? (path.program ? "REGULAR" : undefined);
   if (type) params.set("type", type);
   if (path.program) params.set("program", path.program);
   if (path.schoolId) params.set("school", path.schoolId);
@@ -42,33 +47,29 @@ export function answerKeysFolderHref(
   return query ? `${ANSWER_KEYS_PATH}?${query}` : ANSWER_KEYS_PATH;
 }
 
+function pathOnlyOf(href: string) {
+  return href.split("?")[0] ?? href;
+}
+
 export function isAnswerKeysFolderHref(href: string) {
-  const pathOnly = href.split("?")[0];
+  const pathOnly = pathOnlyOf(href);
   return (
     !href.includes("://") &&
     (pathOnly === ANSWER_KEYS_PATH ||
-      pathOnly === SCHOOL_KEYS_PATH ||
       pathOnly === "/school/answer-keys" ||
       pathOnly === "/teacher/answer-keys")
   );
 }
 
-export function writeAnswerKeysFolderTrail(href: string, crumbs: AnswerKeysFolderCrumb[]) {
-  if (typeof window === "undefined") return;
-  try {
-    if (isAnswerKeysFolderHref(href)) {
-      window.sessionStorage.setItem(ANSWER_KEYS_FOLDER_STORAGE, href);
-    }
-    window.sessionStorage.setItem(ANSWER_KEYS_FOLDER_CRUMBS, JSON.stringify(crumbs));
-  } catch {
-    // ignore
-  }
+export function isSchoolKeysFolderHref(href: string) {
+  const pathOnly = pathOnlyOf(href);
+  return !href.includes("://") && pathOnly === SCHOOL_KEYS_PATH;
 }
 
-export function readAnswerKeysFolderCrumbs(): AnswerKeysFolderCrumb[] {
+function readFolderCrumbs(storageKey: string): AnswerKeysFolderCrumb[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.sessionStorage.getItem(ANSWER_KEYS_FOLDER_CRUMBS);
+    const raw = window.sessionStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
@@ -85,7 +86,32 @@ export function readAnswerKeysFolderCrumbs(): AnswerKeysFolderCrumb[] {
   }
 }
 
-/** Last drive folder, so Back from an answer key returns there instead of home. */
+export function writeAnswerKeysFolderTrail(href: string, crumbs: AnswerKeysFolderCrumb[]) {
+  if (typeof window === "undefined") return;
+  try {
+    if (isSchoolKeysFolderHref(href)) {
+      window.sessionStorage.setItem(SCHOOL_KEYS_FOLDER_STORAGE, href);
+      window.sessionStorage.setItem(SCHOOL_KEYS_FOLDER_CRUMBS, JSON.stringify(crumbs));
+      return;
+    }
+    if (isAnswerKeysFolderHref(href)) {
+      window.sessionStorage.setItem(ANSWER_KEYS_FOLDER_STORAGE, href);
+    }
+    window.sessionStorage.setItem(ANSWER_KEYS_FOLDER_CRUMBS, JSON.stringify(crumbs));
+  } catch {
+    // ignore
+  }
+}
+
+export function readAnswerKeysFolderCrumbs(): AnswerKeysFolderCrumb[] {
+  return readFolderCrumbs(ANSWER_KEYS_FOLDER_CRUMBS);
+}
+
+export function readSchoolKeysFolderCrumbs(): AnswerKeysFolderCrumb[] {
+  return readFolderCrumbs(SCHOOL_KEYS_FOLDER_CRUMBS);
+}
+
+/** Last Answer Keys drive folder — never a School Keys URL. */
 export function readAnswerKeysReturnHref() {
   if (typeof window === "undefined") return null;
   const from = new URLSearchParams(window.location.search).get("from");
@@ -93,6 +119,20 @@ export function readAnswerKeysReturnHref() {
   try {
     const stored = window.sessionStorage.getItem(ANSWER_KEYS_FOLDER_STORAGE);
     if (stored && isAnswerKeysFolderHref(stored)) return stored;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+/** Last School Keys drive folder — never an Answer Keys URL. */
+export function readSchoolKeysReturnHref() {
+  if (typeof window === "undefined") return null;
+  const from = new URLSearchParams(window.location.search).get("from");
+  if (from && isSchoolKeysFolderHref(from)) return from;
+  try {
+    const stored = window.sessionStorage.getItem(SCHOOL_KEYS_FOLDER_STORAGE);
+    if (stored && isSchoolKeysFolderHref(stored)) return stored;
   } catch {
     // ignore
   }

@@ -16,7 +16,10 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { readAnswerKeysReturnHref } from "@/features/answer-keys/drive-path";
+import {
+  readAnswerKeysReturnHref,
+  readSchoolKeysReturnHref,
+} from "@/features/answer-keys/drive-path";
 
 export type AdminNavItem = {
   title: string;
@@ -215,9 +218,7 @@ export function getAdminParentHref(pathname: string, search = ""): string | null
     return readAnswerKeysReturnHref() ?? "/admin/answer-keys";
   }
   if (/^\/admin\/school-keys\/[^/]+\/answers$/.test(pathname)) {
-    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
-    const from = params.get("from");
-    return from && from.startsWith("/admin/school-keys") ? from : "/admin/school-keys";
+    return readSchoolKeysReturnHref() ?? "/admin/school-keys";
   }
   // Class enter board — back to the school’s test folder (school-first drive).
   if (pathname === "/admin/results/enter") {
