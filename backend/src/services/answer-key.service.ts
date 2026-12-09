@@ -768,6 +768,12 @@ export async function ensureSchoolSectionKey(input: {
 
   const school = await schoolRepository.findSchoolById(input.schoolId);
   if (!school) throw new AppError(404, "School not found");
+  if (school.type === SchoolType.CUSTOMIZED) {
+    throw new AppError(
+      400,
+      "Customized schools enter answer keys under Answer Keys, not School Keys",
+    );
+  }
 
   const sectionId: string | null = input.sectionId ?? null;
   if (sectionId) {

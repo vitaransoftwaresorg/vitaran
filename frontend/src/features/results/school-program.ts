@@ -7,11 +7,9 @@ export function isRegularProgramCode(code: string | undefined, programs: Learnin
   return programs.find((program) => program.code === code)?.type === "REGULAR";
 }
 
-/** Offerings a school may use for results — customized schools never get regular catalog programs. */
-export function resultOfferingsForSchool(school: DriveSchool | undefined, programs: LearningProgram[]) {
-  const offerings = school?.offerings ?? [];
-  if (!school || school.type !== "CUSTOMIZED") return offerings;
-  return offerings.filter((offering) => !isRegularProgramCode(offering.code, programs));
+/** Offerings a school may use for results — customized schools use their enrolled regular programs too. */
+export function resultOfferingsForSchool(school: DriveSchool | undefined, _programs?: LearningProgram[]) {
+  return school?.offerings ?? [];
 }
 
 /** Fields to send when saving/uploading results for this school + optional path program. */
@@ -26,20 +24,14 @@ export function resultProgramFields(
 
   const offerings = resultOfferingsForSchool(school, programs);
   const preferred =
-    (pathProgram && !isRegularProgramCode(pathProgram, programs)
-      ? offerings.find((row) => row.code === pathProgram)
-      : undefined) ?? offerings[0];
+    (pathProgram ? offerings.find((row) => row.code === pathProgram) : undefined) ?? offerings[0];
 
-  if (preferred && !isRegularProgramCode(preferred.code, programs)) {
+  if (preferred) {
     return { program: preferred.code, programName: preferred.name };
   }
 
   const name =
-    preferred?.name ??
-    (pathProgram && !isRegularProgramCode(pathProgram, programs)
-      ? school.programLabels?.[pathProgram]
-      : undefined) ??
-    school.name;
+    (pathProgram ? school.programLabels?.[pathProgram] : undefined) ?? school.name;
 
   return { programName: name };
 }

@@ -10,7 +10,7 @@ import type { ResultSet } from "@/types/result";
 import { formatDateTime, formatNumber } from "@/utils/format";
 import { RESULTS_PATH, resultEnterHref, resultSetHref } from "./constants";
 import { DRIVE_TESTS, type DrivePath, type DriveSchool } from "./drive-path";
-import { isRegularProgramCode, resultOfferingsForSchool } from "./school-program";
+import { resultOfferingsForSchool } from "./school-program";
 
 export type { DrivePath, DriveSchool } from "./drive-path";
 
@@ -90,8 +90,7 @@ function classDriveRows(
       item.school.id === school?.id &&
       item.testNumber === testNumber &&
       item.program != null &&
-      enrolledCodes.has(item.program) &&
-      !(school?.type === "CUSTOMIZED" && isRegularProgramCode(item.program, programs)),
+      enrolledCodes.has(item.program),
   );
 
   const classLevels = [

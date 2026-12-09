@@ -2,7 +2,10 @@ export const ANSWER_KEY_NOUN = "answer key";
 
 export const ANSWER_KEYS_PATH = "/admin/answer-keys";
 
-/** Per-school / section override keys (OMR prefers these over platform keys). */
+/**
+ * Per-school override keys for regular schools (OMR prefers these over platform keys).
+ * Customized schools enter keys under Answer Keys only — they are not listed here.
+ */
 export const SCHOOL_KEYS_PATH = "/admin/school-keys";
 
 /** Photo attached to an objection, streamed through the portal's own session. */

@@ -299,6 +299,7 @@ export function SchoolKeysDrive({
     <DriveBrowser
       breadcrumbs={[{ label: "School Keys", href: SCHOOL_KEYS_PATH }]}
       items={schools
+        .filter((item) => item.type === "REGULAR")
         .slice()
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((item) => ({
@@ -308,7 +309,7 @@ export function SchoolKeysDrive({
           href: schoolHref(item.id),
           detail: item.code,
         }))}
-      emptyText="No schools yet."
+      emptyText="No regular schools yet."
       searchPlaceholder="Search schools"
     />
   );

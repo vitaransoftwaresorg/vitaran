@@ -169,7 +169,8 @@ export function AnswerKeysDrive({
           kind: "folder" as const,
           href: link({
             schoolId: school.id,
-            program: customizedProgramCode(school, programs),
+            // Prefer a customized catalog code; otherwise first enrolled regular program.
+            program: customizedProgramCode(school, programs) ?? school.programs?.[0],
           }),
           detail: TYPE_LABELS.CUSTOMIZED,
         })),

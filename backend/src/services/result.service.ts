@@ -106,7 +106,10 @@ function toResultSetDto({ school, sheets, createdAt, updatedAt, publishedAt, pro
   };
 }
 
-/** Regular schools pick a catalog program; customized schools use their own customized program only. */
+/**
+ * Schools save results against any enrolled catalog program.
+ * Customized schools enrol in regular programs (separate answer keys live under Answer Keys).
+ */
 async function resolveMeta({
   schoolId,
   program,
@@ -121,9 +124,6 @@ async function resolveMeta({
     const enrolled = school.schoolPrograms.find((row) => row.program.code === program);
     if (!enrolled) {
       throw fieldError(400, "program", "This school isn't enrolled in that program");
-    }
-    if (school.type === SchoolType.CUSTOMIZED && enrolled.program.type === SchoolType.REGULAR) {
-      throw fieldError(400, "program", "Customized schools can't use a regular program");
     }
     if (school.type === SchoolType.REGULAR && enrolled.program.type === SchoolType.CUSTOMIZED) {
       throw fieldError(400, "program", "Regular schools can't use a customized program");

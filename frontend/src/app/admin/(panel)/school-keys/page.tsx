@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import {
   SchoolKeysDrive,
   type SchoolKeyBoard,
 } from "@/features/answer-keys/school-keys-drive";
+import { ANSWER_KEYS_PATH } from "@/features/answer-keys/constants";
 import { listSchoolSectionKeys } from "@/services/answer-keys";
 import { listAdminSchoolSections } from "@/services/sections";
 import { listSchoolOptions } from "@/services/schools";
@@ -29,7 +31,14 @@ export default async function AdminSchoolKeysPage({
   const testNumber =
     Number.isInteger(testRaw) && testRaw >= 1 && testRaw <= 18 ? testRaw : undefined;
 
-  const schools = await listSchoolOptions();
+  const allSchools = await listSchoolOptions();
+  // School Keys lists regular schools only — never customized.
+  const schools = allSchools.filter((item) => item.type === "REGULAR");
+  const requested = schoolId ? allSchools.find((item) => item.id === schoolId) : undefined;
+  if (requested?.type === "CUSTOMIZED") {
+    redirect(`${ANSWER_KEYS_PATH}?school=${encodeURIComponent(requested.id)}`);
+  }
+
   const school = schoolId ? schools.find((item) => item.id === schoolId) : undefined;
   const organization = school ? await listAdminSchoolSections(school.id) : null;
 

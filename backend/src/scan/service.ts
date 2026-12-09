@@ -516,9 +516,15 @@ function keyHasAnswers(key: ScanKey) {
   return Object.keys(asAnswers(key.answers)).length > 0;
 }
 
+/** Regular School Keys override (not a customized school’s own Answer Keys entry). */
+function isRegularSchoolOverride(key: ScanKey) {
+  return Boolean(key.schoolId) && key.type === SchoolType.REGULAR;
+}
+
 /**
  * OMR key order: school section key → school-wide key → our (platform) key.
  * Blank / draft school keys are skipped so grading falls back to the platform key.
+ * Customized school keys are that school’s primary key (Answer Keys) — not a picker override.
  */
 function rankKeyForSchool(key: ScanKey, school: ScanSchool, sectionId: string | null | undefined) {
   const schoolOverride = key.school?.id === school.id;
@@ -532,17 +538,39 @@ function rankKeyForSchool(key: ScanKey, school: ScanSchool, sectionId: string | 
   return 99;
 }
 
+/**
+ * Admin “platform” pick: skip regular School Keys overrides only.
+ * Customized school keys stay available (they are not platform-vs-school overrides).
+ */
+function keysForForcePlatform(
+  keys: ScanKey[],
+  school: ScanSchool | null,
+  sectionId?: string | null,
+) {
+  const withoutOverrides = keys.filter((key) => !isRegularSchoolOverride(key));
+  if (!school) {
+    return withoutOverrides
+      .filter((key) => !key.school && key.type === SchoolType.REGULAR)
+      .sort((a, b) => Number(b.published) - Number(a.published));
+  }
+  return withoutOverrides
+    .map((key) => ({ key, rank: rankKeyForSchool(key, school, sectionId) }))
+    .filter((row) => row.rank < 99)
+    .sort((a, b) => a.rank - b.rank || Number(b.key.published) - Number(a.key.published))
+    .map((row) => row.key);
+}
+
 /** True when this key can grade a sheet for the school (school override or our platform key). */
 function keyVisibleTo(key: ScanKey, school: ScanSchool) {
   return rankKeyForSchool(key, school, undefined) < 99;
 }
 
 type ResolveKeyOptions = {
-  /** Admin picker: merge this school key over the platform key. */
+  /** Admin picker: merge a regular School Keys override over the platform key. */
   schoolKeyId?: string;
   /**
-   * Admin with no school key selected — use platform only
-   * (do not auto-apply a school key from the student’s school).
+   * Admin with no School Keys override selected — skip regular school overrides.
+   * Customized school Answer Keys still apply for that school (no platform/school pick).
    */
   forcePlatform?: boolean;
 };
@@ -601,9 +629,7 @@ async function resolveKey(
         testId: { equals: testId.trim(), mode: "insensitive" },
       });
       const visible = options.forcePlatform
-        ? keys
-            .filter((key) => !key.school && key.type === SchoolType.REGULAR)
-            .sort((a, b) => Number(b.published) - Number(a.published))
+        ? keysForForcePlatform(keys, school, student.sectionId)
         : school
           ? keys
               .map((key) => ({ key, rank: rankKeyForSchool(key, school, student.sectionId) }))
@@ -635,6 +661,7 @@ async function resolveKey(
         );
       }
       // School/teacher: auto-use school key when present (merged); never show a picker.
+      // Customized school keys are primary for that school — no platform/school picker.
       return { key: await withPlatformMerge(match[0]!), school };
     } catch (error) {
       lastError = error;
@@ -657,9 +684,7 @@ async function resolveWalkInKey(
     testId: { equals: testId.trim(), mode: "insensitive" },
   });
   const visible = options.forcePlatform
-    ? keys
-        .filter((key) => !key.school && key.type === SchoolType.REGULAR)
-        .sort((a, b) => Number(b.published) - Number(a.published))
+    ? keysForForcePlatform(keys, school)
     : keys
         .map((key) => ({ key, rank: rankKeyForSchool(key, school, undefined) }))
         .filter((row) => row.rank < 99)
@@ -1003,7 +1028,8 @@ export async function checkTestId(context: ScanContext, testId: string) {
       sectionName: section || null,
     };
   };
-  // Admin OMR: one school-key option per school (prefer whole-class over section keys).
+  // Admin OMR picker: only when this regular test ID has ≥1 filled School Keys override.
+  // Empty → no dropdown. Customized school keys never appear here.
   const schoolKeys =
     context.kind === "admin"
       ? (() => {
@@ -1021,8 +1047,8 @@ export async function checkTestId(context: ScanContext, testId: string) {
             }
           >();
           for (const key of keys) {
-            if (!key.schoolId || !key.school) continue;
-            const existing = bySchool.get(key.schoolId);
+            if (!isRegularSchoolOverride(key) || !key.school) continue;
+            const existing = bySchool.get(key.schoolId!);
             const row = {
               id: key.id,
               schoolId: key.school.id,
@@ -1035,7 +1061,7 @@ export async function checkTestId(context: ScanContext, testId: string) {
             };
             // Prefer class-wide key (no section) when both exist for the same school.
             if (!existing || (existing.sectionId && !row.sectionId)) {
-              bySchool.set(key.schoolId, row);
+              bySchool.set(key.schoolId!, row);
             }
           }
           return [...bySchool.values()].sort((a, b) =>
@@ -1043,10 +1069,17 @@ export async function checkTestId(context: ScanContext, testId: string) {
           );
         })()
       : [];
-  const platformKeys = keys.filter((key) => !key.school);
+  const platformKeys = keys.filter((key) => !key.school && key.type === SchoolType.REGULAR);
+  const customizedKeys = keys.filter((key) => key.type === SchoolType.CUSTOMIZED && key.school);
+  // Prefer platform rows for shared test IDs; otherwise show customized (or any) keys.
+  const displayKeys = platformKeys.length
+    ? platformKeys
+    : customizedKeys.length
+      ? customizedKeys
+      : keys;
   return {
     testId: keys[0]!.testId!.trim(),
-    keys: (platformKeys.length ? platformKeys : keys).map(toKeyRow),
+    keys: displayKeys.map(toKeyRow),
     schoolKeys,
   };
 }

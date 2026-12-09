@@ -4,7 +4,7 @@ import { ClassResultsBoard } from "@/features/results/class-results-board";
 import { RESULTS_PATH } from "@/features/results/constants";
 import type { DrivePath } from "@/features/results/drive-path";
 import { mergeClassSheets } from "@/features/results/merge-class-sheets";
-import { isRegularProgramCode, resultOfferingsForSchool } from "@/features/results/school-program";
+import { resultOfferingsForSchool } from "@/features/results/school-program";
 import { listSchoolTests } from "@/services/answer-keys";
 import { listAdminPrograms } from "@/services/programs";
 import { listAdminClassScans } from "@/services/scans";
@@ -77,9 +77,6 @@ export default async function AdminResultEnterPage({
   const classResultSets = resultSets.filter((item) => {
     if (item.school.id !== schoolId || item.testNumber !== testNumber) return false;
     if (!item.classes.some((row) => row.classLevel === classLevel)) return false;
-    if (school.type === "CUSTOMIZED" && isRegularProgramCode(item.program ?? undefined, programs)) {
-      return false;
-    }
     return item.program != null && enrolledAtClass.has(item.program);
   });
 

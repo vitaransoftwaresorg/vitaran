@@ -34,8 +34,9 @@ export type TestIdCheck = {
     sectionName?: string | null;
   }>;
   /**
-   * Admin OMR only: filled school keys for this test ID.
-   * Empty → hide the school-key picker (platform only).
+   * Admin OMR only: regular School Keys overrides for this test ID.
+   * Empty → no platform/school picker (platform key, or a customized school’s own key).
+   * Customized school keys are never listed here — they are the primary key for that school.
    */
   schoolKeys?: Array<{
     id: string;

@@ -189,14 +189,18 @@ export function ScanCamera({
   const enteredTest = testId.trim();
   const testComplete = TEST_ID_PATTERN.test(enteredTest);
   const checked = testComplete && testCheck?.value === enteredTest ? testCheck : null;
-  const schoolKeys = portal === "admin" && checked?.ok ? checked.schoolKeys : [];
+  const schoolKeys = portal === "admin" && checked?.ok ? (checked.schoolKeys ?? []) : [];
+  // Regular test IDs: show Platform/School picker only when this test ID has ≥1 school key.
+  // Customized school keys are never listed — no picker for those test IDs.
+  const showSchoolKeyPicker = schoolKeys.length >= 1;
   const selectedSchoolKey =
+    showSchoolKeyPicker &&
     schoolKeyPick &&
     schoolKeyPick !== SCHOOL_KEY_PLATFORM &&
     schoolKeys.some((row) => row.id === schoolKeyPick)
       ? schoolKeyPick
       : "";
-  const schoolKeyReady = schoolKeys.length === 0 || schoolKeyPick != null;
+  const schoolKeyReady = !showSchoolKeyPicker || schoolKeyPick != null;
   const patternClassLevel = checked?.ok ? checked.keys[0]?.classLevel : undefined;
   const patternOptions = useMemo(
     () =>
@@ -258,7 +262,7 @@ export function ScanCamera({
       toast.error(`Choose the exam pattern (${patternHint}).`);
       return false;
     }
-    if (schoolKeys.length > 0 && schoolKeyPick == null) {
+    if (showSchoolKeyPicker && schoolKeyPick == null) {
       toast.error("Select Platform key or a school key first.");
       return false;
     }
@@ -315,8 +319,8 @@ export function ScanCamera({
   }
 
   function schoolKeyField(id: string) {
-    // Only when this test ID has school keys.
-    if (!schoolKeys.length) return null;
+    // Hidden unless this regular test ID already has at least one school key.
+    if (!showSchoolKeyPicker) return null;
     const items = [
       { value: SCHOOL_KEY_PLATFORM, label: "Platform key" },
       ...schoolKeys.map((row) => ({
@@ -356,8 +360,8 @@ export function ScanCamera({
           </SelectContent>
         </Select>
         <p className="text-[11px] text-neutral-500">
-          Platform key first. A school key fills only its answers; other subjects stay on the
-          platform key.
+          Only shown because this test ID has a school key. Platform key first; a school key
+          fills only its answers, other subjects stay on the platform key.
         </p>
       </div>
     );
@@ -691,7 +695,7 @@ export function ScanCamera({
                 ? checked.message
                 : !patternReady
                   ? `Choose the exam pattern (${patternHint}).`
-                  : schoolKeys.length > 0 && schoolKeyPick == null
+                  : showSchoolKeyPicker && schoolKeyPick == null
                     ? "Select Platform key or a school key first."
                     : "Enter a valid test ID first, then upload.",
             );
@@ -719,7 +723,9 @@ export function ScanCamera({
                 : checked?.ok
                   ? !patternReady
                     ? "Choose the exam pattern to upload"
-                    : "Select Platform key or a school key"
+                    : showSchoolKeyPicker
+                      ? "Select Platform key or a school key"
+                      : "Enter the test ID to upload"
                   : "Enter the test ID to upload"}
           </p>
           <p className="text-xs text-neutral-500">
@@ -748,7 +754,7 @@ export function ScanCamera({
       toast.error(`Choose the exam pattern (${patternHint}).`);
       return;
     }
-    if (schoolKeys.length > 0 && schoolKeyPick == null) {
+    if (showSchoolKeyPicker && schoolKeyPick == null) {
       toast.error("Select Platform key or a school key first.");
       return;
     }
