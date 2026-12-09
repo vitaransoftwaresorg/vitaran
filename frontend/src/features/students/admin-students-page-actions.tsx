@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { downloadFileName } from "@/utils/download-file-name";
 import { AdminStudentRollSearch } from "./admin-student-roll-search";
 import { DeleteRosterStudentsButton } from "./delete-roster-students-button";
+import { RosterExportButton } from "./roster-export-button";
 import {
   classProfilesPdfHref,
   classReportCardsHref,
@@ -90,7 +91,9 @@ export function AdminStudentsPageActions({
   const showClassExtras = Boolean(schoolId && inClass && classLevel != null);
   const showPdf = showClassExtras && studentIds.length > 0 && Boolean(classScopeLabel);
   const showDelete = showClassExtras && canDeleteRoster && studentCount > 0;
-  const hasMore = showPdf || showDelete || showImportAll;
+  const showClassRosterExport = Boolean(schoolId && inClass && classLevel != null);
+  const showSchoolRosterExport = Boolean(showImportAll && schoolId);
+  const hasMore = showPdf || showDelete || showImportAll || showClassRosterExport;
 
   function download(kind: ReportCardKind, options?: { subject?: string; test?: number }) {
     if (!classScopeLabel) return;
@@ -145,6 +148,13 @@ export function AdminStudentsPageActions({
             subjects={subjects}
           />
         ) : null}
+        {showClassRosterExport && schoolId && classLevel != null ? (
+          <RosterExportButton
+            schoolId={schoolId}
+            schoolName={schoolName}
+            classLevel={classLevel}
+          />
+        ) : null}
         {showDelete && schoolId && classLevel != null ? (
           <DeleteRosterStudentsButton
             mode="admin"
@@ -154,6 +164,9 @@ export function AdminStudentsPageActions({
             sectionLabel={section}
             studentCount={studentCount}
           />
+        ) : null}
+        {showSchoolRosterExport && schoolId ? (
+          <RosterExportButton schoolId={schoolId} schoolName={schoolName} />
         ) : null}
         {showImportAll && schoolId ? (
           <Link
@@ -260,7 +273,53 @@ export function AdminStudentsPageActions({
                 </DropdownMenuGroup>
               ) : null}
 
-              {showPdf && (showDelete || showImportAll) ? <DropdownMenuSeparator /> : null}
+              {showPdf && (showDelete || showImportAll || showClassRosterExport) ? (
+                <DropdownMenuSeparator />
+              ) : null}
+
+              {showClassRosterExport && schoolId && classLevel != null ? (
+                <DropdownMenuItem
+                  disabled={pending}
+                  className="cursor-pointer"
+                  onClick={() => {
+                    startTransition(async () => {
+                      try {
+                        await downloadReportPdf(
+                          `/admin/schools/students/roster-pdf?download=1&school=${encodeURIComponent(schoolId)}&class=${classLevel}`,
+                          downloadFileName([schoolName, `Class-${classLevel}`], "pdf"),
+                        );
+                      } catch {
+                        toast.error("Could not export this class roster.");
+                      }
+                    });
+                  }}
+                >
+                  {pending ? <Loader2 className="animate-spin" /> : <Download />}
+                  Export Class {classLevel}
+                </DropdownMenuItem>
+              ) : null}
+
+              {showSchoolRosterExport && schoolId ? (
+                <DropdownMenuItem
+                  disabled={pending}
+                  className="cursor-pointer"
+                  onClick={() => {
+                    startTransition(async () => {
+                      try {
+                        await downloadReportPdf(
+                          `/admin/schools/students/roster-pdf?download=1&school=${encodeURIComponent(schoolId)}`,
+                          downloadFileName([schoolName], "pdf"),
+                        );
+                      } catch {
+                        toast.error("Could not export the school roster.");
+                      }
+                    });
+                  }}
+                >
+                  {pending ? <Loader2 className="animate-spin" /> : <Download />}
+                  Export all classes
+                </DropdownMenuItem>
+              ) : null}
 
               {showImportAll && schoolId ? (
                 <DropdownMenuItem

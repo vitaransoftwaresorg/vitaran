@@ -9,6 +9,7 @@ import {
   parseListPage,
   parseListPageSize,
 } from "@/features/list/page-params";
+import { RosterExportButton } from "@/features/students/roster-export-button";
 import { SchoolStudentsDrive } from "@/features/students/school-students-drive";
 import { sectionIdsForClass, studentsInClass } from "@/features/students/school-roster";
 import { subjectsForSchoolClass } from "@/features/students/report-subjects";
@@ -105,6 +106,7 @@ export default async function SchoolStudentsPage({
                 schoolName={school.name}
                 subjects={classSubjects}
               />
+              <RosterExportButton schoolName={school.name} classLevel={classLevel} />
               <Link
                 href={
                   section
@@ -118,13 +120,16 @@ export default async function SchoolStudentsPage({
               </Link>
             </div>
           ) : (
-            <Link
-              href="/school/students/import"
-              className={cn(buttonVariants({ size: "sm", variant: "outline" }), "h-8 gap-1.5 rounded-lg")}
-            >
-              <FileSpreadsheet className="size-4" />
-              Import all students
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <RosterExportButton schoolName={school.name} />
+              <Link
+                href="/school/students/import"
+                className={cn(buttonVariants({ size: "sm", variant: "outline" }), "h-8 gap-1.5 rounded-lg")}
+              >
+                <FileSpreadsheet className="size-4" />
+                Import all students
+              </Link>
+            </div>
           )
         }
       />

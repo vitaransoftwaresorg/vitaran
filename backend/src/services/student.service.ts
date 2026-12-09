@@ -35,6 +35,7 @@ import {
   renderStudentProfilesPdf,
   type StudentProfilePdfData,
 } from "./student-profile.pdf.js";
+import { renderStudentRosterPdf } from "./student-roster.pdf.js";
 import { removeRollsFromSchoolData } from "./roster-lifecycle.js";
 import type { SchoolAccountDto } from "./school.service.js";
 import type { TeacherAccountDto } from "./teacher.service.js";
@@ -1080,6 +1081,54 @@ export async function getStudentProfilesPdf(ids: string[], scope: PerformanceSco
   const schoolName = students[0]?.school.name;
   return {
     fileName: downloadFileName(["Student-Profiles", schoolName, scopeLabel], "pdf"),
+    data,
+  };
+}
+
+/** School-wide roster PDF, or one class with every section. */
+export async function getSchoolRosterPdf(schoolId: string, opts?: { classLevel?: number }) {
+  const school = await schoolRepository.findSchoolById(schoolId);
+  if (!school) throw new AppError(404, "School not found");
+
+  const rows = await studentRepository.listSchoolRosterPdfRows(schoolId, {
+    classLevel: opts?.classLevel,
+  });
+  const students = rows.map((row) => ({
+    rollNo: row.rollNo,
+    name: row.name,
+    classLevel: row.classLevel,
+    sectionName: row.section?.name ?? null,
+  }));
+
+  const classLabel =
+    opts?.classLevel != null ? `Class ${opts.classLevel}` : "All classes";
+  const title =
+    opts?.classLevel != null
+      ? `Student roster · Class ${opts.classLevel}`
+      : "Student roster · All classes";
+  const subtitle = `${school.name} (${school.code})  ·  ${students.length} ${
+    students.length === 1 ? "student" : "students"
+  }  ·  ${classLabel}`;
+
+  const data = await renderStudentRosterPdf(
+    {
+      schoolName: school.name,
+      schoolCode: school.code,
+      title,
+      subtitle,
+      students,
+    },
+    await loadVitaranLogo(),
+  );
+
+  // All students → SchoolName.pdf ; class → SchoolName-Class-6.pdf
+  return {
+    fileName: downloadFileName(
+      opts?.classLevel != null
+        ? [school.name, `Class-${opts.classLevel}`]
+        : [school.name],
+      "pdf",
+    ),
     data,
   };
 }

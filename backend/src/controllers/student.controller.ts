@@ -362,6 +362,20 @@ export const getStudentProfilesPdf: RequestHandler = async (req, res) => {
   sendPdf(res, await studentService.getStudentProfilesPdf(profileIds(req), { kind: "school", schoolId: school.id }));
 };
 
+export const getAdminSchoolRosterPdf: RequestHandler = async (req, res) => {
+  const { classLevel } = req.query as { classLevel?: number };
+  sendPdf(
+    res,
+    await studentService.getSchoolRosterPdf(String(req.params.schoolId), { classLevel }),
+  );
+};
+
+export const getSchoolRosterPdf: RequestHandler = async (req, res) => {
+  const school = res.locals.school as SchoolAccountDto;
+  const { classLevel } = req.query as { classLevel?: number };
+  sendPdf(res, await studentService.getSchoolRosterPdf(school.id, { classLevel }));
+};
+
 export const getTeacherStudentProfilesPdf: RequestHandler = async (req, res) => {
   const teacher = res.locals.teacher as TeacherAccountDto;
   sendPdf(res, await studentService.getStudentProfilesPdf(profileIds(req), { kind: "teacher", teacher }));

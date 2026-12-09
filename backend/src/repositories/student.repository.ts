@@ -77,6 +77,28 @@ export function listSchoolRoster(
   });
 }
 
+/** Active students for school / class roster PDF (all sections when classLevel set). */
+export function listSchoolRosterPdfRows(
+  schoolId: string,
+  opts?: { classLevel?: number },
+) {
+  return prisma.student.findMany({
+    where: {
+      schoolId,
+      status: StudentStatus.ACTIVE,
+      ...(opts?.classLevel != null ? { classLevel: opts.classLevel } : {}),
+    },
+    select: {
+      name: true,
+      rollNo: true,
+      classLevel: true,
+      section: { select: { name: true } },
+    },
+    // Same idea as the students table: class → section → Reg No (section sort finished in PDF).
+    orderBy: [{ classLevel: "asc" }, { rollNo: "asc" }],
+  });
+}
+
 export function findStudentBySchoolAndRoll(schoolId: string, rollNo: string) {
   return prisma.student.findFirst({
     where: { schoolId, rollNo: { equals: rollNo.trim(), mode: "insensitive" } },
