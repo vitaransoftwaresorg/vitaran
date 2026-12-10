@@ -88,9 +88,12 @@ export async function evaluatedImage(
 
 const running = new Set<string>();
 const rerun = new Set<string>();
-/** Normalized test ID → how many regrade jobs currently use it (results pages poll this). */
+/** Normalized test ID → how many regrade jobs currently use it. */
 const testIdRefCount = new Map<string, number>();
 const keyToTestId = new Map<string, string>();
+/** Normalized test ID → schools whose sheets were scored with a key currently regrading. */
+const schoolsByTestId = new Map<string, Map<string, number>>();
+const keyToSchools = new Map<string, Set<string>>();
 
 /** Per-sheet retries before waiting for another key edit / requeue. */
 const MAX_ATTEMPTS_PER_SCAN = 8;
@@ -107,11 +110,51 @@ function releaseTestId(normalized: string) {
   else testIdRefCount.set(normalized, next);
 }
 
+function releaseKeySchools(answerKeyId: string) {
+  const testId = keyToTestId.get(answerKeyId);
+  const schools = keyToSchools.get(answerKeyId);
+  if (testId && schools) {
+    const counts = schoolsByTestId.get(testId);
+    if (counts) {
+      for (const schoolId of schools) {
+        const next = (counts.get(schoolId) ?? 1) - 1;
+        if (next <= 0) counts.delete(schoolId);
+        else counts.set(schoolId, next);
+      }
+      if (counts.size === 0) schoolsByTestId.delete(testId);
+    }
+  }
+  keyToSchools.delete(answerKeyId);
+}
+
 function bindKeyTestId(answerKeyId: string, testId: string) {
   const next = normalizeTestId(testId);
   const prev = keyToTestId.get(answerKeyId);
   if (prev === next) return;
-  if (prev) releaseTestId(prev);
+  if (prev) {
+    // Moving test ID — keep school refs under the new id.
+    const schools = keyToSchools.get(answerKeyId);
+    if (schools) {
+      const prevCounts = schoolsByTestId.get(prev);
+      if (prevCounts) {
+        for (const schoolId of schools) {
+          const n = (prevCounts.get(schoolId) ?? 1) - 1;
+          if (n <= 0) prevCounts.delete(schoolId);
+          else prevCounts.set(schoolId, n);
+        }
+        if (prevCounts.size === 0) schoolsByTestId.delete(prev);
+      }
+      let nextCounts = schoolsByTestId.get(next);
+      if (!nextCounts) {
+        nextCounts = new Map();
+        schoolsByTestId.set(next, nextCounts);
+      }
+      for (const schoolId of schools) {
+        nextCounts.set(schoolId, (nextCounts.get(schoolId) ?? 0) + 1);
+      }
+    }
+    releaseTestId(prev);
+  }
   if (next) {
     testIdRefCount.set(next, (testIdRefCount.get(next) ?? 0) + 1);
     keyToTestId.set(answerKeyId, next);
@@ -120,7 +163,24 @@ function bindKeyTestId(answerKeyId: string, testId: string) {
   keyToTestId.delete(answerKeyId);
 }
 
+function bindKeySchools(answerKeyId: string, schoolIds: string[]) {
+  const testId = keyToTestId.get(answerKeyId);
+  if (!testId || schoolIds.length === 0) return;
+  releaseKeySchools(answerKeyId);
+  const set = new Set(schoolIds);
+  keyToSchools.set(answerKeyId, set);
+  let counts = schoolsByTestId.get(testId);
+  if (!counts) {
+    counts = new Map();
+    schoolsByTestId.set(testId, counts);
+  }
+  for (const schoolId of set) {
+    counts.set(schoolId, (counts.get(schoolId) ?? 0) + 1);
+  }
+}
+
 function clearKeyTestId(answerKeyId: string) {
+  releaseKeySchools(answerKeyId);
   const prev = keyToTestId.get(answerKeyId);
   if (prev) releaseTestId(prev);
   keyToTestId.delete(answerKeyId);
@@ -135,10 +195,20 @@ export function isRegradeRunningForKey(answerKeyId: string) {
   return running.has(answerKeyId);
 }
 
-/** True while any key with this test ID is being re-marked (results page banner). */
+/** True while any key with this test ID is being re-marked. */
 export function isRegradeRunningForTestId(testId: string) {
   const id = normalizeTestId(testId);
   return Boolean(id && testIdRefCount.has(id));
+}
+
+/**
+ * Results banner: only schools whose sheets were scored with the key being re-marked.
+ * Platform key edits do not flag schools that only used their own school key.
+ */
+export function isRegradeRunningForSchoolTest(testId: string, schoolId: string) {
+  const id = normalizeTestId(testId);
+  if (!id || !schoolId) return false;
+  return Boolean(schoolsByTestId.get(id)?.has(schoolId));
 }
 
 export function regradeScansForKey(answerKeyId: string) {
@@ -153,8 +223,16 @@ export function regradeScansForKey(answerKeyId: string) {
       const initialTestId = stored?.testId?.trim() || "";
       if (initialTestId) {
         bindKeyTestId(answerKeyId, initialTestId);
-        // Let open result pages show the re-evaluation banner right away.
-        notifyContentChanged({ kind: "results", schoolId: stored?.schoolId ?? null });
+        const schoolIds = await scanRepository.findSchoolIdsForKey(answerKeyId);
+        bindKeySchools(answerKeyId, schoolIds);
+        // Notify only schools that actually have sheets on this key.
+        if (schoolIds.length === 0) {
+          notifyContentChanged({ kind: "results", schoolId: stored?.schoolId ?? null });
+        } else {
+          for (const schoolId of schoolIds) {
+            notifyContentChanged({ kind: "results", schoolId });
+          }
+        }
       }
       do {
         rerun.delete(answerKeyId);
@@ -163,10 +241,16 @@ export function regradeScansForKey(answerKeyId: string) {
     } catch (error) {
       logger.error({ err: error, answerKeyId }, "OMR re-marking failed");
     } finally {
+      const schoolIds = [...(keyToSchools.get(answerKeyId) ?? [])];
       clearKeyTestId(answerKeyId);
       running.delete(answerKeyId);
-      // Clear banners / refresh scores on every portal still watching this result.
-      notifyContentChanged({ kind: "results", schoolId: null });
+      if (schoolIds.length === 0) {
+        notifyContentChanged({ kind: "results", schoolId: null });
+      } else {
+        for (const schoolId of schoolIds) {
+          notifyContentChanged({ kind: "results", schoolId });
+        }
+      }
     }
   })();
 }

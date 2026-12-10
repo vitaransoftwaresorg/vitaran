@@ -158,6 +158,16 @@ export async function findScanIdsForKey(answerKeyId: string) {
   return rows.map((row) => row.id);
 }
 
+/** Schools that have saved sheets scored with this answer key (for regrade banners). */
+export async function findSchoolIdsForKey(answerKeyId: string) {
+  const rows = await prisma.omScan.findMany({
+    where: { answerKeyId },
+    select: { schoolId: true },
+    distinct: ["schoolId"],
+  });
+  return rows.map((row) => row.schoolId);
+}
+
 /** What re-marking needs: the stored answers and the straightened sheet the marks are drawn on. */
 export function findScanForRegrade(id: string) {
   return prisma.omScan.findUnique({
