@@ -6,4 +6,6 @@ export type ScanQueueItem = {
   examPattern?: string;
   /** Admin: school answer key merged over platform. */
   schoolKeyId?: string;
+  /** Admin: platform/program key when the same test ID spans multiple programs. */
+  answerKeyId?: string;
 };

@@ -136,6 +136,7 @@ type TestCheckState =
       ok: true;
       keys: TestIdCheck["keys"];
       schoolKeys: NonNullable<TestIdCheck["schoolKeys"]>;
+      programKeys: NonNullable<TestIdCheck["programKeys"]>;
     }
   | { value: string; ok: false; message: string };
 
@@ -144,7 +145,13 @@ function toCheckState(
   result: ({ ok: true } & TestIdCheck) | { ok: false; message: string },
 ): TestCheckState {
   return result.ok
-    ? { value, ok: true, keys: result.keys, schoolKeys: result.schoolKeys ?? [] }
+    ? {
+        value,
+        ok: true,
+        keys: result.keys,
+        schoolKeys: result.schoolKeys ?? [],
+        programKeys: result.programKeys ?? [],
+      }
     : { value, ok: false, message: result.message };
 }
 
@@ -180,6 +187,9 @@ export function ScanCamera({
   const [schoolKeyPick, setSchoolKeyPick] = useState<string | null>(
     () => getOmScanSetup().schoolKeyPick,
   );
+  const [programKeyPick, setProgramKeyPick] = useState<string | null>(
+    () => getOmScanSetup().programKeyPick,
+  );
   const [rollError, setRollError] = useState<string | null>(null);
   const [rollMatches, setRollMatches] = useState<OmrStudentMatch[]>([]);
   const [rollHint, setRollHint] = useState("");
@@ -189,7 +199,22 @@ export function ScanCamera({
   const enteredTest = testId.trim();
   const testComplete = TEST_ID_PATTERN.test(enteredTest);
   const checked = testComplete && testCheck?.value === enteredTest ? testCheck : null;
-  const schoolKeys = portal === "admin" && checked?.ok ? (checked.schoolKeys ?? []) : [];
+  const programKeys = portal === "admin" && checked?.ok ? (checked.programKeys ?? []) : [];
+  const showProgramKeyPicker = programKeys.length > 1;
+  const selectedProgramKey =
+    showProgramKeyPicker && programKeyPick && programKeys.some((row) => row.id === programKeyPick)
+      ? programKeyPick
+      : programKeys.length === 1
+        ? programKeys[0]!.id
+        : "";
+  const selectedProgramCode =
+    programKeys.find((row) => row.id === selectedProgramKey)?.programCode ?? null;
+  const schoolKeys =
+    portal === "admin" && checked?.ok
+      ? (checked.schoolKeys ?? []).filter(
+          (row) => !selectedProgramCode || row.programCode === selectedProgramCode,
+        )
+      : [];
   // Regular test IDs: show Platform/School picker only when this test ID has ≥1 school key.
   // Customized school keys are never listed — no picker for those test IDs.
   const showSchoolKeyPicker = schoolKeys.length >= 1;
@@ -200,15 +225,19 @@ export function ScanCamera({
     schoolKeys.some((row) => row.id === schoolKeyPick)
       ? schoolKeyPick
       : "";
+  const programKeyReady = !showProgramKeyPicker || programKeyPick != null;
   const schoolKeyReady = !showSchoolKeyPicker || schoolKeyPick != null;
-  const patternClassLevel = checked?.ok ? checked.keys[0]?.classLevel : undefined;
+  const patternClassLevel = checked?.ok
+    ? (programKeys.find((row) => row.id === selectedProgramKey)?.classLevel ??
+      checked.keys[0]?.classLevel)
+    : undefined;
   const patternOptions = useMemo(
     () =>
       patternClassLevel != null ? examPatternOptionsForClassLevel(patternClassLevel) : [],
     [patternClassLevel],
   );
   const patternReady = patternOptions.some((row) => row.value === examPattern);
-  const testReady = Boolean(checked?.ok) && patternReady && schoolKeyReady;
+  const testReady = Boolean(checked?.ok) && patternReady && programKeyReady && schoolKeyReady;
   const patternHint =
     patternClassLevel != null && patternClassLevel <= 5
       ? "Maths, Sciences, or Maths Sciences"
@@ -229,13 +258,19 @@ export function ScanCamera({
       prevTestRef.current = enteredTest;
       // Switching to a different test ID → clear pickers (keep them when remounting same session).
       setSchoolKeyPick(null);
-      setOmScanSetup({ schoolKeyPick: null });
+      setProgramKeyPick(null);
+      setOmScanSetup({ schoolKeyPick: null, programKeyPick: null });
       onExamPattern?.("");
     }
     let live = true;
     void checkTestIdAction(portal, enteredTest).then((result) => {
       if (!live) return;
-      setTestCheck(toCheckState(enteredTest, result));
+      const state = toCheckState(enteredTest, result);
+      setTestCheck(state);
+      if (state.ok && state.programKeys.length === 1) {
+        setProgramKeyPick(state.programKeys[0]!.id);
+        setOmScanSetup({ programKeyPick: state.programKeys[0]!.id });
+      }
     });
     return () => {
       live = false;
@@ -243,14 +278,20 @@ export function ScanCamera({
   }, [portal, enteredTest, testComplete, onExamPattern]);
 
   useEffect(() => {
-    setOmScanSetup({ schoolKeyPick });
-  }, [schoolKeyPick]);
+    setOmScanSetup({ schoolKeyPick, programKeyPick });
+  }, [schoolKeyPick, programKeyPick]);
 
   useEffect(() => {
     if (schoolKeyPick == null || schoolKeyPick === SCHOOL_KEY_PLATFORM) return;
     if (schoolKeys.some((row) => row.id === schoolKeyPick)) return;
     setSchoolKeyPick(null);
   }, [schoolKeyPick, schoolKeys]);
+
+  useEffect(() => {
+    if (programKeyPick == null) return;
+    if (programKeys.some((row) => row.id === programKeyPick)) return;
+    setProgramKeyPick(null);
+  }, [programKeyPick, programKeys]);
 
   /** Every scan and upload needs a 6–7 digit test ID that has an answer key. Returns keys when ok. */
   async function verifyTestId(): Promise<false | TestIdCheck["keys"]> {
@@ -260,6 +301,10 @@ export function ScanCamera({
     }
     if (!patternReady) {
       toast.error(`Choose the exam pattern (${patternHint}).`);
+      return false;
+    }
+    if (showProgramKeyPicker && programKeyPick == null) {
+      toast.error("Select which program answer key to use.");
       return false;
     }
     if (showSchoolKeyPicker && schoolKeyPick == null) {
@@ -318,6 +363,49 @@ export function ScanCamera({
     );
   }
 
+  function programKeyField(id: string) {
+    if (!showProgramKeyPicker) return null;
+    const items = programKeys.map((row) => ({
+      value: row.id,
+      label: `${row.programName} · Test ${row.testNumber} · Class ${row.classLevel}`,
+    }));
+    const pickValid = programKeyPick != null && programKeys.some((row) => row.id === programKeyPick);
+    return (
+      <div className="space-y-1.5">
+        <Label htmlFor={id} className="text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+          Program key
+        </Label>
+        <Select
+          items={items}
+          value={pickValid ? programKeyPick : null}
+          disabled={busy}
+          onValueChange={(value) => {
+            if (value == null) {
+              setProgramKeyPick(null);
+              return;
+            }
+            setProgramKeyPick(value);
+            setSchoolKeyPick(null);
+          }}
+        >
+          <SelectTrigger id={id} className="h-11 w-full rounded-xl bg-white px-3.5 text-sm">
+            <SelectValue placeholder="Select program answer key" />
+          </SelectTrigger>
+          <SelectContent>
+            {items.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-[11px] text-neutral-500">
+          This test ID exists on more than one program. Choose which key to score against.
+        </p>
+      </div>
+    );
+  }
+
   function schoolKeyField(id: string) {
     // Hidden unless this regular test ID already has at least one school key.
     if (!showSchoolKeyPicker) return null;
@@ -339,7 +427,7 @@ export function ScanCamera({
         <Select
           items={items}
           value={pickValid ? schoolKeyPick : null}
-          disabled={busy}
+          disabled={busy || (showProgramKeyPicker && !programKeyReady)}
           onValueChange={(value) => {
             if (value == null) {
               setSchoolKeyPick(null);
@@ -379,18 +467,22 @@ export function ScanCamera({
       Checking test ID…
     </p>
   ) : checked.ok ? (
-    <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs text-emerald-900">
-      {checked.keys.map((key, index) => (
-        <p
-          key={`${key.owner ?? "platform"}:${key.sectionName ?? ""}:${key.programCode}:${key.classLevel}:${key.testNumber}:${index}`}
-          className="font-semibold"
-        >
-          {key.owner ? `${key.owner} · ` : ""}
-          {key.sectionName ? `Section ${key.sectionName} · ` : ""}
-          {key.programName} · Test {key.testNumber} · Class {key.classLevel}
-        </p>
-      ))}
-    </div>
+    portal === "admin" ? (
+      <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs text-emerald-900">
+        {checked.keys.map((key, index) => (
+          <p
+            key={`${key.owner ?? "platform"}:${key.sectionName ?? ""}:${key.programCode}:${key.classLevel}:${key.testNumber}:${index}`}
+            className="font-semibold"
+          >
+            {key.owner ? `${key.owner} · ` : ""}
+            {key.sectionName ? `Section ${key.sectionName} · ` : ""}
+            {key.programName} · Test {key.testNumber} · Class {key.classLevel}
+          </p>
+        ))}
+      </div>
+    ) : (
+      <p className="text-[11px] font-medium text-emerald-800">Test ID found. Ready to scan.</p>
+    )
   ) : (
     <p className="text-[11px] font-medium text-red-700">{checked.message}</p>
   );
@@ -410,6 +502,7 @@ export function ScanCamera({
     if (testId.trim()) form.append("testId", testId.trim());
     if (examPattern) form.append("examPattern", examPattern);
     if (selectedSchoolKey) form.append("schoolKeyId", selectedSchoolKey);
+    if (selectedProgramKey) form.append("answerKeyId", selectedProgramKey);
     const roll = rollInput(forcedRoll ?? "");
     if (forcedName?.trim()) {
       form.append("rollNo", normalizeRollNo(roll));
@@ -589,6 +682,7 @@ export function ScanCamera({
         forcedTestId,
         examPattern,
         selectedSchoolKey || undefined,
+        selectedProgramKey || undefined,
       );
       if (pageCount < 1) {
         toast.error("This PDF has no pages.");
@@ -650,6 +744,7 @@ export function ScanCamera({
           testId: testId.trim() || undefined,
           examPattern: examPattern || undefined,
           schoolKeyId: selectedSchoolKey || undefined,
+          answerKeyId: selectedProgramKey || undefined,
         })),
       );
     }
@@ -682,6 +777,7 @@ export function ScanCamera({
             {testHint}
           </div>
           {patternField("scan-pattern-desktop")}
+          {programKeyField("scan-program-key-desktop")}
           {schoolKeyField("scan-school-key-desktop")}
           {failedRollPanel()}
         </div>
@@ -695,9 +791,11 @@ export function ScanCamera({
                 ? checked.message
                 : !patternReady
                   ? `Choose the exam pattern (${patternHint}).`
-                  : showSchoolKeyPicker && schoolKeyPick == null
-                    ? "Select Platform key or a school key first."
-                    : "Enter a valid test ID first, then upload.",
+                  : showProgramKeyPicker && programKeyPick == null
+                    ? "Select which program answer key to use."
+                    : showSchoolKeyPicker && schoolKeyPick == null
+                      ? "Select Platform key or a school key first."
+                      : "Enter a valid test ID first, then upload.",
             );
           }}
           className={cn(
@@ -754,6 +852,10 @@ export function ScanCamera({
       toast.error(`Choose the exam pattern (${patternHint}).`);
       return;
     }
+    if (showProgramKeyPicker && programKeyPick == null) {
+      toast.error("Select which program answer key to use.");
+      return;
+    }
     if (showSchoolKeyPicker && schoolKeyPick == null) {
       toast.error("Select Platform key or a school key first.");
       return;
@@ -799,6 +901,7 @@ export function ScanCamera({
           {testHint}
         </div>
         {patternField("scan-pattern")}
+        {programKeyField("scan-program-key")}
         {schoolKeyField("scan-school-key")}
         {failedRollPanel()}
       </div>

@@ -43,6 +43,8 @@ export function previewScan(
     schoolId?: string;
     /** Admin: school answer key to merge over platform (default none). */
     schoolKeyId?: string;
+    /** Admin: platform/program key when the same test ID spans multiple programs. */
+    answerKeyId?: string;
     studentName?: string;
     /** Walk-in section — defaults to A on the server when omitted. */
     sectionId?: string;
@@ -66,6 +68,7 @@ export function previewScan(
   if (identity?.examPattern) body.append("examPattern", identity.examPattern);
   if (identity?.schoolId) body.append("schoolId", identity.schoolId);
   if (identity?.schoolKeyId) body.append("schoolKeyId", identity.schoolKeyId);
+  if (identity?.answerKeyId) body.append("answerKeyId", identity.answerKeyId);
   if (identity?.studentName) body.append("studentName", identity.studentName);
   if (identity?.sectionId) body.append("sectionId", identity.sectionId);
   if (identity?.classLevel) body.append("classLevel", String(identity.classLevel));

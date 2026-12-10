@@ -130,12 +130,17 @@ export function findAnswerKeyByTestId(testId: string, exceptId?: string) {
   });
 }
 
-/** Shared / platform key for a test ID (no school). */
-export function findPlatformAnswerKeyByTestId(testId: string, exceptId?: string) {
+/** Shared / platform key for a test ID (no school). Scoped to program when provided. */
+export function findPlatformAnswerKeyByTestId(
+  testId: string,
+  exceptId?: string,
+  programCode?: string,
+) {
   return prisma.answerKey.findFirst({
     where: {
       testId,
       schoolId: null,
+      ...(programCode ? { programCode } : {}),
       ...(exceptId ? { id: { not: exceptId } } : {}),
     },
     select: answerKeyDetailSelect,

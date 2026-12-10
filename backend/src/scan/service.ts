@@ -140,6 +140,8 @@ type PdfBatch = {
    * Empty / omitted → platform key only (even if school keys exist).
    */
   schoolKeyId?: string | null;
+  /** Admin-only: platform/program key when the same test ID exists on multiple programs. */
+  answerKeyId?: string | null;
   items: PdfBatchItem[];
   finished: boolean;
   cancelled: boolean;
@@ -570,12 +572,20 @@ function keyVisibleTo(key: ScanKey, school: ScanSchool) {
 type ResolveKeyOptions = {
   /** Admin picker: merge a regular School Keys override over the platform key. */
   schoolKeyId?: string;
+  /** Admin picker: exact platform/program key when several share the test ID. */
+  answerKeyId?: string;
   /**
    * Admin with no School Keys override selected — skip regular school overrides.
    * Customized school Answer Keys still apply for that school (no platform/school pick).
    */
   forcePlatform?: boolean;
 };
+
+function contextProgramCodes(context: ScanContext): Set<string> | null {
+  if (context.kind === "school") return new Set(context.school.programCodes);
+  if (context.kind === "teacher") return new Set(context.teacher.school.programCodes);
+  return null;
+}
 
 async function loadSelectedSchoolKey(schoolKeyId: string, testId: string) {
   const schoolKey = await answerKeyRepository.findAnswerKeyById(schoolKeyId);
@@ -586,6 +596,17 @@ async function loadSelectedSchoolKey(schoolKeyId: string, testId: string) {
     throw new AppError(422, "Selected school answer key does not match this test ID.");
   }
   return withPlatformMerge(schoolKey);
+}
+
+async function loadSelectedAnswerKey(answerKeyId: string, testId: string) {
+  const key = await answerKeyRepository.findAnswerKeyById(answerKeyId);
+  if (!key || !keyHasAnswers(key)) {
+    throw new AppError(404, "Selected answer key was not found.");
+  }
+  if (key.testId?.trim().toUpperCase() !== testId.trim().toUpperCase()) {
+    throw new AppError(422, "Selected answer key does not match this test ID.");
+  }
+  return key.schoolId ? withPlatformMerge(key) : key;
 }
 
 /**
@@ -611,6 +632,24 @@ async function resolveKey(
     try {
       if (options.schoolKeyId) {
         const key = await loadSelectedSchoolKey(options.schoolKeyId, testId);
+        const who = `${student.name || student.rollNo} (${student.rollNo})`;
+        if (key.classLevel !== student.classLevel) {
+          throw new AppError(
+            422,
+            `Test ID ${testId} is for Class ${key.classLevel}, but ${who} is in Class ${student.classLevel}.`,
+          );
+        }
+        if (student.programCode && key.programCode !== student.programCode) {
+          throw new AppError(
+            422,
+            `Test ID ${testId} belongs to a different program than ${who}.`,
+          );
+        }
+        return { key, school };
+      }
+
+      if (options.answerKeyId) {
+        const key = await loadSelectedAnswerKey(options.answerKeyId, testId);
         const who = `${student.name || student.rollNo} (${student.rollNo})`;
         if (key.classLevel !== student.classLevel) {
           throw new AppError(
@@ -681,6 +720,9 @@ async function resolveWalkInKey(
 ) {
   if (options.schoolKeyId) {
     return loadSelectedSchoolKey(options.schoolKeyId, testId);
+  }
+  if (options.answerKeyId) {
+    return loadSelectedAnswerKey(options.answerKeyId, testId);
   }
   const keys = await answerKeyRepository.findAnswerKeys({
     testId: { equals: testId.trim(), mode: "insensitive" },
@@ -1293,13 +1335,22 @@ export async function checkTestId(context: ScanContext, testId: string) {
   const value = testId.trim().toUpperCase();
   if (!value) throw new AppError(400, "Enter the test ID from the answer key.");
   const school = contextSchool(context);
+  const enrolledPrograms = contextProgramCodes(context);
   // Drafts with no saved answers are not usable for OMR — hide them from the check.
-  const keys = (await answerKeyRepository.findAnswerKeys({})).filter(
+  let keys = (await answerKeyRepository.findAnswerKeys({})).filter(
     (key) =>
       key.testId?.trim().toUpperCase() === value &&
       keyHasAnswers(key) &&
       (!school || keyVisibleTo(key, school)),
   );
+  // School / teacher: only keys for programs this school offers (no multi-program picker).
+  if (school && enrolledPrograms) {
+    keys = keys.filter(
+      (key) =>
+        key.schoolId === school.id ||
+        enrolledPrograms.has(key.programCode),
+    );
+  }
   if (!keys.length) {
     throw new AppError(
       404,
@@ -1369,10 +1420,43 @@ export async function checkTestId(context: ScanContext, testId: string) {
     : customizedKeys.length
       ? customizedKeys
       : keys;
+  // Admin: selectable platform keys when the same test ID exists on more than one program.
+  const programKeys =
+    context.kind === "admin"
+      ? (() => {
+          const byProgram = new Map<
+            string,
+            {
+              id: string;
+              programCode: string;
+              programName: string;
+              classLevel: number;
+              testNumber: number;
+            }
+          >();
+          for (const key of platformKeys) {
+            const row = {
+              id: key.id,
+              programCode: key.programCode,
+              programName: toKeyRow(key).programName,
+              classLevel: key.classLevel,
+              testNumber: key.testNumber,
+            };
+            const existing = byProgram.get(key.programCode);
+            if (!existing || Number(key.published) > 0) {
+              byProgram.set(key.programCode, row);
+            }
+          }
+          return [...byProgram.values()].sort((a, b) =>
+            a.programName.localeCompare(b.programName),
+          );
+        })()
+      : [];
   return {
     testId: keys[0]!.testId!.trim(),
     keys: displayKeys.map(toKeyRow),
     schoolKeys,
+    programKeys,
   };
 }
 
@@ -1384,7 +1468,12 @@ export async function registerOmrPdf(
   context: ScanContext,
   pdfPath: string,
   fileName: string,
-  identity: { testId?: string; examPattern?: string; schoolKeyId?: string } = {},
+  identity: {
+    testId?: string;
+    examPattern?: string;
+    schoolKeyId?: string;
+    answerKeyId?: string;
+  } = {},
   fileSize = 0,
 ) {
   if (fileSize > PDF_MAX) {
@@ -1397,7 +1486,10 @@ export async function registerOmrPdf(
   }
   let accepted = false;
   try {
-    const { testId, keys, schoolKeys } = await checkTestId(context, identity.testId ?? "");
+    const { testId, keys, schoolKeys, programKeys } = await checkTestId(
+      context,
+      identity.testId ?? "",
+    );
     const testNumber = keys[0]?.testNumber;
     if (
       testNumber != null &&
@@ -1415,15 +1507,32 @@ export async function registerOmrPdf(
         "Choose the exam pattern (Maths / Sciences / Maths Sciences, or MPCB / PCB / MPC) before uploading",
       );
     }
+    const uuidOk =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const schoolKeyIdRaw =
       typeof identity.schoolKeyId === "string" ? identity.schoolKeyId.trim() : "";
     const schoolKeyId =
       context.kind === "admin" &&
       schoolKeyIdRaw &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(schoolKeyIdRaw) &&
+      uuidOk.test(schoolKeyIdRaw) &&
       schoolKeys.some((row) => row.id === schoolKeyIdRaw)
         ? schoolKeyIdRaw
         : null;
+    const answerKeyIdRaw =
+      typeof identity.answerKeyId === "string" ? identity.answerKeyId.trim() : "";
+    const answerKeyId =
+      context.kind === "admin"
+        ? answerKeyIdRaw &&
+          uuidOk.test(answerKeyIdRaw) &&
+          (programKeys.length === 0 || programKeys.some((row) => row.id === answerKeyIdRaw))
+          ? answerKeyIdRaw
+          : programKeys.length === 1
+            ? programKeys[0]!.id
+            : null
+        : null;
+    if (context.kind === "admin" && programKeys.length > 1 && !answerKeyId) {
+      throw new AppError(400, "Select which program answer key to use for this test ID.");
+    }
     purgeExpiredPdfBatches();
     const owner = ownerOf(context);
     const active = [...pdfBatches.values()].find(
@@ -1447,6 +1556,7 @@ export async function registerOmrPdf(
       testId,
       examPattern,
       schoolKeyId,
+      answerKeyId,
       items: [],
       finished: false,
       cancelled: false,
@@ -1679,6 +1789,7 @@ async function readPdfBatch(context: ScanContext, batch: PdfBatch) {
           testId: batch.testId,
           examPattern: batch.examPattern,
           schoolKeyId: batch.schoolKeyId ?? undefined,
+          answerKeyId: batch.answerKeyId ?? undefined,
           flat: true,
           lean: true,
         });
@@ -1849,6 +1960,8 @@ export async function previewScan(
     schoolId?: string;
     /** Admin: school answer key to merge over platform (default none). */
     schoolKeyId?: string;
+    /** Admin: platform/program key when the same test ID spans multiple programs. */
+    answerKeyId?: string;
     examPattern?: string;
     /** When set and the roll is not on the roster, save as a walk-in for the test ID's class. */
     studentName?: string;
@@ -1898,9 +2011,16 @@ export async function previewScan(
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identity.schoolKeyId)
       ? identity.schoolKeyId
       : undefined;
+  const answerKeyId =
+    context.kind === "admin" &&
+    typeof identity.answerKeyId === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identity.answerKeyId)
+      ? identity.answerKeyId
+      : undefined;
   /** Admin OMR: no school key selected → platform only (do not auto-use student school key). */
   const keyOptions: ResolveKeyOptions = {
     schoolKeyId,
+    answerKeyId,
     forcePlatform: context.kind === "admin" && !schoolKeyId,
   };
   // Empty reg + name is allowed — shared blank is empty string (not 0000000).

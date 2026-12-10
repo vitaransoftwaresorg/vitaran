@@ -138,31 +138,41 @@ type ParsedJsonFields = {
 const classLevelIssue = (message: string) =>
   new AppError(400, message, [{ path: ["classLevel"], message }]);
 
+type TestIdScope =
+  | { schoolId: string; sectionId: string | null }
+  | { programCode: string };
+
 /**
- * Platform keys: one shared key per test ID.
+ * Platform keys: one shared key per test ID + program.
  * School/section keys may reuse that same test ID (OMR prefers the school key).
  */
 async function assertUniqueTestId(
   testId: string | undefined,
   exceptId?: string,
-  scope?: { schoolId: string; sectionId: string | null },
+  scope?: TestIdScope,
 ) {
   if (!testId) return;
-  const existing = scope
-    ? await answerKeyRepository.findSchoolAnswerKeyByTestId(
-        testId,
-        scope.schoolId,
-        scope.sectionId,
-        exceptId,
-      )
-    : await answerKeyRepository.findPlatformAnswerKeyByTestId(testId, exceptId);
+  const existing =
+    scope && "schoolId" in scope
+      ? await answerKeyRepository.findSchoolAnswerKeyByTestId(
+          testId,
+          scope.schoolId,
+          scope.sectionId,
+          exceptId,
+        )
+      : await answerKeyRepository.findPlatformAnswerKeyByTestId(
+          testId,
+          exceptId,
+          scope && "programCode" in scope ? scope.programCode : undefined,
+        );
   if (existing) {
     throw new AppError(400, "This test ID is already used", [
       {
         path: ["testId"],
-        message: scope
-          ? "This test ID is already used by another school key for this section."
-          : "This test ID is already used. Test numbers can repeat; test IDs cannot.",
+        message:
+          scope && "schoolId" in scope
+            ? "This test ID is already used by another school key for this section."
+            : "This test ID is already used for this program. Other programs may reuse it.",
       },
     ]);
   }
@@ -170,22 +180,23 @@ async function assertUniqueTestId(
 
 /**
  * Live check for the admin form.
- * Platform keys: unique among platform keys only (school keys may reuse the ID).
+ * Platform keys: unique per program (same test ID allowed on another program).
  * School keys: unique among that school/section only (may match the platform key).
  */
 export async function checkAnswerKeyTestId(testId: string, exceptId?: string) {
   const current = exceptId ? await answerKeyRepository.findAnswerKeyById(exceptId) : null;
-  const scope = current?.schoolId
-    ? { schoolId: current.schoolId, sectionId: current.sectionId ?? null }
-    : undefined;
-  const existing = scope
+  const existing = current?.schoolId
     ? await answerKeyRepository.findSchoolAnswerKeyByTestId(
         testId,
-        scope.schoolId,
-        scope.sectionId,
+        current.schoolId,
+        current.sectionId ?? null,
         exceptId,
       )
-    : await answerKeyRepository.findPlatformAnswerKeyByTestId(testId, exceptId);
+    : await answerKeyRepository.findPlatformAnswerKeyByTestId(
+        testId,
+        exceptId,
+        current?.programCode,
+      );
   return {
     testId,
     available: !existing,
@@ -582,7 +593,13 @@ async function blankKeyFields(
 export async function uploadAnswerKey({ schoolId, program, ...meta }: UploadAnswerKeyQuery) {
   const resolvedSchoolId = await resolveSchoolId(meta.type, schoolId);
   await assertProgramClass(meta.type, program, meta.classLevel, resolvedSchoolId);
-  await assertUniqueTestId(meta.testId);
+  await assertUniqueTestId(
+    meta.testId,
+    undefined,
+    resolvedSchoolId
+      ? { schoolId: resolvedSchoolId, sectionId: null }
+      : { programCode: program },
+  );
 
   // Reopen an unsaved draft for this slot instead of creating another empty row.
   const draft = await answerKeyRepository.findDraftAnswerKey({
@@ -623,7 +640,7 @@ export async function updateAnswerKey(id: string, { schoolId, program, ...meta }
     id,
     resolvedSchoolId
       ? { schoolId: resolvedSchoolId, sectionId: existing.sectionId ?? null }
-      : undefined,
+      : { programCode: program },
   );
 
   const answerKey = await answerKeyRepository.updateAnswerKey(id, {
@@ -959,10 +976,10 @@ export async function deleteAnswerKey(id: string) {
   });
 }
 
-function testIdScope(existing: AnswerKeyDetail) {
+function testIdScope(existing: AnswerKeyDetail): TestIdScope {
   return existing.schoolId
     ? { schoolId: existing.schoolId, sectionId: existing.sectionId ?? null }
-    : undefined;
+    : { programCode: existing.programCode };
 }
 
 const OMR_LOCK_MESSAGE =

@@ -427,7 +427,7 @@ model AnswerKey {
   omScans     OmScan[]
   objections  AnswerKeyObjection[]
 
-  /// Uniqueness: platform keys one-per-testId; school/section overrides share that testId (SQL partial indexes).
+  /// Uniqueness (SQL partial indexes): platform one-per-(testId, program); school/section may reuse testId.
   @@index([createdAt])
   @@index([schoolId])
   @@index([sectionId])

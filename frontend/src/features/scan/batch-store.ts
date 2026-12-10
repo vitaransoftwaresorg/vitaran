@@ -153,12 +153,14 @@ export type OmScanSetup = {
   testId: string;
   examPattern: "" | "MPCB" | "PCB" | "MPC" | "MATH" | "SCI" | "MS";
   schoolKeyPick: string | null;
+  programKeyPick: string | null;
 };
 
 let scanSetup: OmScanSetup = {
   testId: "",
   examPattern: "",
   schoolKeyPick: null,
+  programKeyPick: null,
 };
 
 export function getOmScanSetup(): OmScanSetup {
@@ -170,5 +172,5 @@ export function setOmScanSetup(patch: Partial<OmScanSetup>) {
 }
 
 export function clearOmScanSetup() {
-  scanSetup = { testId: "", examPattern: "", schoolKeyPick: null };
+  scanSetup = { testId: "", examPattern: "", schoolKeyPick: null, programKeyPick: null };
 }

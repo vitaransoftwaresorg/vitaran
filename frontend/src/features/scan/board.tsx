@@ -216,6 +216,7 @@ export function ScanBoard({ portal }: { portal: ScanPortal }) {
         if (next.testId) form.append("testId", next.testId);
         if (next.examPattern) form.append("examPattern", next.examPattern);
         if (next.schoolKeyId) form.append("schoolKeyId", next.schoolKeyId);
+        if (next.answerKeyId) form.append("answerKeyId", next.answerKeyId);
         const result = await previewScanAction(portal, form);
         if (result.ok) {
           setScanBatch([...getScanBatch(), result.result]);

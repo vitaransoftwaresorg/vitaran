@@ -27,17 +27,20 @@ export async function registerOmrPdfDirect(
   testId: string,
   examPattern: string,
   schoolKeyId?: string,
+  answerKeyId?: string,
 ): Promise<{ batchId: string; pageCount: number; testId: string; examPattern?: string }> {
   const body = new FormData();
   // Text field before file so multer always sees it; also pass as query (reliable).
   body.append("testId", testId);
   body.append("examPattern", examPattern);
   if (schoolKeyId) body.append("schoolKeyId", schoolKeyId);
+  if (answerKeyId) body.append("answerKeyId", answerKeyId);
   body.append("file", file);
   const url = new URL(uploadUrl, window.location.origin);
   url.searchParams.set("testId", testId);
   url.searchParams.set("examPattern", examPattern);
   if (schoolKeyId) url.searchParams.set("schoolKeyId", schoolKeyId);
+  if (answerKeyId) url.searchParams.set("answerKeyId", answerKeyId);
   const response = await fetch(url, {
     method: "POST",
     headers: {
@@ -45,6 +48,7 @@ export async function registerOmrPdfDirect(
       "X-Test-Id": testId,
       "X-Exam-Pattern": examPattern,
       ...(schoolKeyId ? { "X-School-Key-Id": schoolKeyId } : {}),
+      ...(answerKeyId ? { "X-Answer-Key-Id": answerKeyId } : {}),
     },
     body,
   });

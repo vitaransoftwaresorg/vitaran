@@ -48,6 +48,17 @@ export type TestIdCheck = {
     programCode: string;
     programName: string;
   }>;
+  /**
+   * Admin OMR only: platform keys when the same test ID exists on multiple programs.
+   * School/teacher never receive this — their check is already filtered to enrolled programs.
+   */
+  programKeys?: Array<{
+    id: string;
+    programCode: string;
+    programName: string;
+    classLevel: number;
+    testNumber: number;
+  }>;
 };
 
 /** A saved OMR in a class, for the results table's OMR column. */

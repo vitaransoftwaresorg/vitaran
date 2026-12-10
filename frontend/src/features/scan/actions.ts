@@ -49,6 +49,7 @@ export async function previewScanAction(
   const examPattern = String(formData.get("examPattern") ?? "").trim();
   const schoolId = String(formData.get("schoolId") ?? "").trim();
   const schoolKeyId = String(formData.get("schoolKeyId") ?? "").trim();
+  const answerKeyId = String(formData.get("answerKeyId") ?? "").trim();
   const studentName = String(formData.get("studentName") ?? "").trim();
   const flat = String(formData.get("flat") ?? "").trim();
   const upright = String(formData.get("upright") ?? "").trim();
@@ -70,6 +71,7 @@ export async function previewScanAction(
         examPattern: examPattern || undefined,
         schoolId: schoolId || undefined,
         schoolKeyId: schoolKeyId || undefined,
+        answerKeyId: answerKeyId || undefined,
         studentName: studentName || undefined,
         sectionId: sectionId || undefined,
         classLevel,
