@@ -13,7 +13,7 @@ import type { SchoolOption } from "@/types/school";
 import { rememberAdminNavLabel } from "@/features/admin/nav-labels";
 import { ensureSchoolSectionKeyAction, setAnswerKeyPublishedAction } from "./actions";
 import { SCHOOL_KEYS_PATH } from "./constants";
-import { DRIVE_TESTS, writeAnswerKeysFolderTrail } from "./drive-path";
+import { DRIVE_TESTS, writeSchoolKeysFolderTrail } from "./drive-path";
 import { answerKeyPublishMessages } from "./publish-copy";
 
 export type SchoolKeyBoardItem = {
@@ -100,7 +100,7 @@ export function SchoolKeysDrive({
 
   useEffect(() => {
     if (school) rememberAdminNavLabel("school", school.id, school.name);
-    writeAnswerKeysFolderTrail(
+    writeSchoolKeysFolderTrail(
       `${window.location.pathname}${window.location.search}`,
       folderCrumbs,
     );
@@ -239,6 +239,10 @@ export function SchoolKeysDrive({
         const href = keyRow.schoolKey
           ? documentAnswersHref(SCHOOL_KEYS_PATH, keyRow.schoolKey.id, from)
           : undefined;
+        // Orphan school key: platform row was deleted; board still lists the school override.
+        const platformMissing = Boolean(
+          keyRow.schoolKey && keyRow.platform.id === keyRow.schoolKey.id,
+        );
 
         if (!keyRow.schoolKey || filled === 0) {
           return {
@@ -246,7 +250,9 @@ export function SchoolKeysDrive({
             name: label,
             kind: "empty" as const,
             detail: keyRow.schoolKey
-              ? "Draft school key — save answers to keep"
+              ? platformMissing
+                ? "School key kept · platform key removed"
+                : "Draft school key — save answers to keep"
               : `Using our key · ${keyRow.platform.testId || "no test ID"}`,
             createLabel: keyRow.schoolKey ? "Continue" : "Add school key",
             creating: creatingId === createKey,
@@ -254,6 +260,10 @@ export function SchoolKeysDrive({
             onCreate: () => {
               if (href) {
                 router.push(href);
+                return;
+              }
+              if (platformMissing) {
+                toast.error("Platform key was removed. Re-add it under Answer Keys first.");
                 return;
               }
               // Whole-class key (not section-wise).
@@ -271,7 +281,9 @@ export function SchoolKeysDrive({
           href,
           detail: schoolKey.published
             ? `School key · Published · ${schoolKey.testId || keyRow.platform.testId}`
-            : `School key · Hidden · ${schoolKey.testId || keyRow.platform.testId}`,
+            : platformMissing
+              ? `School key · Hidden · platform removed · ${schoolKey.testId || ""}`
+              : `School key · Hidden · ${schoolKey.testId || keyRow.platform.testId}`,
           testId: schoolKey.testId || keyRow.platform.testId || "",
           modified: schoolKey.updatedAt,
           published: schoolKey.published,

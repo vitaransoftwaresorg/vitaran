@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { useSetDrivePathCrumbs } from "@/components/layout/drive-path-context";
 import {
   readSchoolKeysFolderCrumbs,
-  writeAnswerKeysFolderTrail,
+  writeSchoolKeysFolderTrail,
 } from "@/features/answer-keys/drive-path";
 import { SCHOOL_KEYS_PATH } from "@/features/answer-keys/constants";
 import { rememberAdminNavLabel } from "@/features/admin/nav-labels";
@@ -58,7 +58,7 @@ export function SchoolKeyNavTrail({
           { label: classLabel, href: testOnly },
         ];
 
-    writeAnswerKeysFolderTrail(testOnly, trail);
+    writeSchoolKeysFolderTrail(testOnly, trail);
     setCrumbs?.(trail);
   }, [
     school.id,

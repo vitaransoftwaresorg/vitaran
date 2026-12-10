@@ -721,6 +721,7 @@ export async function listSchoolSectionKeyBoard(input: {
     schoolKeys.map((key) => [`${key.testNumber}:${key.classLevel}`, key]),
   );
 
+  const matchedSchoolIds = new Set<string>();
   const items = await Promise.all(
     platformKeys
       .filter((key) => Object.keys(asAnswers(key.answers)).length > 0 || enteredTestId(key.testId))
@@ -729,12 +730,25 @@ export async function listSchoolSectionKeyBoard(input: {
           (platform.testId && schoolByTest.get(platform.testId.toLowerCase())) ||
           schoolBySlot.get(`${platform.testNumber}:${platform.classLevel}`) ||
           null;
+        if (override) matchedSchoolIds.add(override.id);
         return {
           platform: await answerKeyDto(platform),
           schoolKey: override ? await answerKeyDto(override) : null,
         };
       }),
   );
+
+  // Keep school overrides after their platform key is deleted (soft link via testId only).
+  const orphans = schoolKeys.filter(
+    (key) =>
+      !matchedSchoolIds.has(key.id) &&
+      (Object.keys(asAnswers(key.answers)).length > 0 || enteredTestId(key.testId)),
+  );
+  for (const orphan of orphans) {
+    const dto = await answerKeyDto(orphan);
+    // Slot metadata for the board; the real editable key is schoolKey.
+    items.push({ platform: dto, schoolKey: dto });
+  }
 
   items.sort((a, b) => a.platform.testNumber - b.platform.testNumber);
 
@@ -945,8 +959,15 @@ export async function setAnswerKeyPublished(id: string, published: boolean) {
 }
 
 export async function deleteAnswerKey(id: string) {
+  const existing = await answerKeyRepository.findAnswerKeyById(id);
+  if (!existing) throw new AppError(404, "Answer key not found");
+  // Platform and school keys only share testId — never cascade-delete school overrides.
   const { schoolId, published } = await answerKeyRepository.deleteAnswerKey(id);
-  notifyContentChanged({ kind: KIND, schoolId, adminOnly: !published });
+  notifyContentChanged({
+    kind: KIND,
+    schoolId: schoolId ?? existing.schoolId ?? null,
+    adminOnly: !published,
+  });
 }
 
 function testIdScope(existing: AnswerKeyDetail) {

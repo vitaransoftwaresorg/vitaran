@@ -65,7 +65,10 @@ function dedupeCrumbs(crumbs: PortalNavCrumb[]) {
     const prev = out[out.length - 1];
     if (prev && prev.href === crumb.href && prev.label === crumb.label) continue;
     // Drop a repeated school/test block if the section root leaked back in.
-    if (isSectionRootLabel(crumb.label) && out.some((row) => /\/results$|\/answer-keys$/.test(row.href))) {
+    if (
+      isSectionRootLabel(crumb.label) &&
+      out.some((row) => /\/results$|\/answer-keys$|\/school-keys$/.test(row.href))
+    ) {
       continue;
     }
     out.push(crumb);
@@ -116,18 +119,15 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
   const searchParams = useSearchParams();
   const driveCrumbs = useDrivePathCrumbs();
   const hasClientStore = useHasClientStore();
-  const isSchoolKeysArea =
-    pathname.includes("/school-keys") || pathname.startsWith("/admin/school-keys");
-  const answerKeysReturnHref = hasClientStore
-    ? isSchoolKeysArea
-      ? readSchoolKeysReturnHref()
-      : readAnswerKeysReturnHref()
-    : null;
+  const isSchoolKeysArea = pathname.includes("/school-keys");
+  const isAnswerKeysArea = pathname.includes("/answer-keys");
+  const answerKeysReturnHref = hasClientStore && isAnswerKeysArea ? readAnswerKeysReturnHref() : null;
+  const schoolKeysReturnHref = hasClientStore && isSchoolKeysArea ? readSchoolKeysReturnHref() : null;
   const resultsReturnHref = hasClientStore ? readResultsReturnHref() : null;
   // School Keys editor keeps school id in ?from=, not in the answers path.
   const schoolIdFromReturn =
-    answerKeysReturnHref && pathname.includes("/school-keys/")
-      ? new URLSearchParams(answerKeysReturnHref.split("?")[1] ?? "").get("school")
+    schoolKeysReturnHref && isSchoolKeysArea
+      ? new URLSearchParams(schoolKeysReturnHref.split("?")[1] ?? "").get("school")
       : null;
   const schoolId =
     schoolIdFromAdminPath(pathname) ?? schoolIdFromReturn ?? searchParams.get("school");
@@ -145,17 +145,16 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
     if (isAnswerKeyEditorPath(pathname)) {
       const isSchoolKey = pathname.includes("/school-keys/");
       const sectionRe = isSchoolKey ? /\/school-keys$/ : /\/answer-keys$/;
+      const returnHref = isSchoolKey ? schoolKeysReturnHref : answerKeysReturnHref;
       const section = sectionThrough(routeCrumbs, (href) => sectionRe.test(href));
       const withFolderHome = section.map((crumb) =>
-        sectionRe.test(crumb.href) && answerKeysReturnHref
-          ? { ...crumb, href: answerKeysReturnHref }
-          : crumb,
+        sectionRe.test(crumb.href) && returnHref ? { ...crumb, href: returnHref } : crumb,
       );
       // Rebuild School → Program → Test from ?from= when session crumbs were not written yet.
       let trail = folders;
-      if (trail.length === 0 && answerKeysReturnHref) {
-        const base = answerKeysReturnHref.split("?")[0] ?? "";
-        const params = new URLSearchParams(answerKeysReturnHref.split("?")[1] ?? "");
+      if (trail.length === 0 && returnHref) {
+        const base = returnHref.split("?")[0] ?? "";
+        const params = new URLSearchParams(returnHref.split("?")[1] ?? "");
         const schoolParam = params.get("school");
         const programParam = params.get("program");
         const testParam = params.get("test");
@@ -170,10 +169,10 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
               trail.push({ label: `Test ${testParam}`, href: testOnly });
             }
           } else if (testParam) {
-            trail.push({ label: `Test ${testParam}`, href: answerKeysReturnHref });
+            trail.push({ label: `Test ${testParam}`, href: returnHref });
           }
         } else if (testParam) {
-          trail = [{ label: `Test ${testParam}`, href: answerKeysReturnHref }];
+          trail = [{ label: `Test ${testParam}`, href: returnHref }];
         }
       }
       const leafLabel = pathname.endsWith("/edit") ? "Edit" : "Enter answers";
@@ -193,6 +192,25 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
         return true;
       });
       return finish([...section, ...(school ? scoped : [])]);
+    }
+
+    // Answer Keys folders: Type → Program → Test (never mix in School Keys crumbs).
+    if (
+      pathname === "/admin/answer-keys" ||
+      pathname === "/school/answer-keys" ||
+      pathname === "/teacher/answer-keys"
+    ) {
+      const section = sectionThrough(routeCrumbs, (href) => /\/answer-keys$/.test(href));
+      const program = searchParams.get("program");
+      const school = searchParams.get("school");
+      const test = searchParams.get("test");
+      const scoped = folders.filter((crumb) => {
+        if (!program && !school && !test) return false;
+        if (isClassLeafLabel(crumb.label)) return false;
+        if (!test && /test\s+\d+/i.test(crumb.label)) return false;
+        return true;
+      });
+      return finish([...section, ...(program || school || test ? scoped : [])]);
     }
 
     if (isResultsEnterPath(pathname)) {
@@ -386,6 +404,7 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
     officeId,
     officeName,
     answerKeysReturnHref,
+    schoolKeysReturnHref,
     resultsReturnHref,
   ]);
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { AlertCircle, Download, FileSpreadsheet, Loader2, Minus, Plus, Save, Settings2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -184,9 +184,9 @@ function rangesFromCounts(
             subject: "MATHEMATICS",
             from: 1,
             to: mathCount,
-            maxMarks: mathCount * correctMarks,
+            maxMarks: Math.min(1000, mathCount * correctMarks),
           }
-        : { subject: "MATHEMATICS", from: 1, to: 0, maxMarks: 0 };
+        : { subject: "MATHEMATICS", from: 1, to: SUBJECT_BLOCK, maxMarks: 0 };
 
     // Science follows Maths when Maths is on; otherwise stays in the Q26+ band order.
     const scienceFrom = mathCount > 0 ? mathCount + 1 : SUBJECT_BLOCK + 1;
@@ -196,9 +196,14 @@ function rangesFromCounts(
             subject: "SCIENCE",
             from: scienceFrom,
             to: scienceFrom + scienceCount - 1,
-            maxMarks: scienceCount * correctMarks,
+            maxMarks: Math.min(1000, scienceCount * correctMarks),
           }
-        : { subject: "SCIENCE", from: scienceFrom, to: scienceFrom - 1, maxMarks: 0 };
+        : {
+            subject: "SCIENCE",
+            from: scienceFrom,
+            to: scienceFrom + SUBJECT_BLOCK - 1,
+            maxMarks: 0,
+          };
 
     return [maths, science];
   }
@@ -213,7 +218,7 @@ function rangesFromCounts(
       subject: row.subject,
       from,
       to: from + count - 1,
-      maxMarks: count * correctMarks,
+      maxMarks: Math.min(1000, count * correctMarks),
     };
   });
 }
@@ -342,6 +347,8 @@ function padLeadingEmptyBands(
 
 export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }: AnswerKeyAnswersEditorProps) {
   const router = useRouter();
+  const pathname = usePathname();
+  const onSchoolKeysSection = pathname.includes("/school-keys");
   const [saving, startSaving] = useTransition();
   const [deleting, startDeleting] = useTransition();
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -442,13 +449,12 @@ export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }:
         toast.error(result.message);
         return;
       }
-      const isSchoolKey = Boolean(answerKey.school);
-      toast.success(isSchoolKey ? "School key deleted" : "Answer key deleted");
+      toast.success(onSchoolKeysSection ? "School key deleted" : "Answer key deleted");
       setDeleteOpen(false);
       // Prefer ?from= folder for the same section; never cross Answer Keys ↔ School Keys.
       router.push(
-        (isSchoolKey ? readSchoolKeysReturnHref() : readAnswerKeysReturnHref()) ??
-          (isSchoolKey ? SCHOOL_KEYS_PATH : ANSWER_KEYS_PATH),
+        (onSchoolKeysSection ? readSchoolKeysReturnHref() : readAnswerKeysReturnHref()) ??
+          (onSchoolKeysSection ? SCHOOL_KEYS_PATH : ANSWER_KEYS_PATH),
       );
       router.refresh();
     });
@@ -649,6 +655,16 @@ export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }:
       document.querySelector<HTMLInputElement>('[aria-label="Test ID"]')?.focus();
       return false;
     }
+    if (testIdCheck.state === "checking") {
+      toast.message("Still checking this test ID…");
+      document.querySelector<HTMLInputElement>('[aria-label="Test ID"]')?.focus();
+      return false;
+    }
+    if (testIdCheck.state === "error") {
+      toast.error(testIdCheck.message);
+      document.querySelector<HTMLInputElement>('[aria-label="Test ID"]')?.focus();
+      return false;
+    }
     if (incomplete.length > 0) {
       const first = incomplete[0]!;
       toast.error(`Complete all answers before saving · Q${first} is incomplete`);
@@ -660,7 +676,7 @@ export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }:
       return true;
     }
     try {
-      const saved = await saveAnswerKeyAnswersAction(answerKey.id, {
+      const result = await saveAnswerKeyAnswersAction(answerKey.id, {
         answers,
         explanations,
         printedAnswers,
@@ -670,6 +686,11 @@ export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }:
         correctMarks,
         wrongMarks,
       });
+      if (!result.ok) {
+        toast.error(result.message);
+        return false;
+      }
+      const saved = result.data;
       setAnswers(saved.answers);
       setExplanations(saved.explanations);
       setPrintedAnswers(saved.printedAnswers ?? {});

@@ -47,20 +47,25 @@ function isSafeRememberedHref(rootHref: string, href: string) {
  * so sidebar return after admin delete does not reopen a missing URL.
  */
 function folderHrefFromEditor(pathname: string, search: string): string | null {
-  const isKeyEditor = /\/(answer-keys|school-keys)\/[^/]+\/(answers|edit)$/.test(pathname);
+  const isAnswerKeysEditor = /\/answer-keys\/[^/]+\/(answers|edit)$/.test(pathname);
+  const isSchoolKeysEditor = /\/school-keys\/[^/]+\/answers$/.test(pathname);
+  const isKeyEditor = isAnswerKeysEditor || isSchoolKeysEditor;
   const isResultDetail = /\/results\/[^/]+$/.test(pathname);
   if (!isKeyEditor && !isResultDetail) return null;
 
   const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
   const from = params.get("from");
   if (from && !from.includes("://") && !from.includes("..")) {
-    if (isKeyEditor) return from;
-    const pathOnly = from.split("?")[0] ?? "";
+    const fromPath = from.split("?")[0] ?? "";
+    // Keep each section's remembered folder inside its own root.
+    if (isAnswerKeysEditor && /\/answer-keys$/.test(fromPath)) return from;
+    if (isSchoolKeysEditor && /\/school-keys$/.test(fromPath)) return from;
     if (
-      pathOnly === "/admin/results" ||
-      pathOnly === "/school/results" ||
-      pathOnly === "/teacher/results" ||
-      pathOnly === "/results"
+      isResultDetail &&
+      (fromPath === "/admin/results" ||
+        fromPath === "/school/results" ||
+        fromPath === "/teacher/results" ||
+        fromPath === "/results")
     ) {
       return from;
     }

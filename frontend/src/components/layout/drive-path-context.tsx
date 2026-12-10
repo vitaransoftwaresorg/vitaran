@@ -6,15 +6,19 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { usePathname } from "next/navigation";
 import {
   isAnswerKeyEditorPath,
+  isAnswerKeysEditorPath,
+  isSchoolKeysEditorPath,
   readAnswerKeysFolderCrumbs,
   readSchoolKeysFolderCrumbs,
   writeAnswerKeysFolderTrail,
+  writeSchoolKeysFolderTrail,
 } from "@/features/answer-keys/drive-path";
 import {
   isResultDetailPath,
@@ -37,23 +41,34 @@ function sameCrumbs(a: DrivePathCrumb[], b: DrivePathCrumb[]) {
   );
 }
 
+type KeyNavSection = "answer-keys" | "school-keys" | "other";
+
+function keyNavSection(pathname: string): KeyNavSection {
+  if (pathname.includes("/school-keys")) return "school-keys";
+  if (pathname.includes("/answer-keys")) return "answer-keys";
+  return "other";
+}
+
 /** Lets folder drives push path into the top navbar instead of a second crumb row. */
 export function DrivePathProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [crumbs, setCrumbsState] = useState<DrivePathCrumb[]>([]);
+  const previousSection = useRef<KeyNavSection>(keyNavSection(pathname));
 
   const setCrumbs = useCallback(
     (next: DrivePathCrumb[]) => {
       setCrumbsState((current) => (sameCrumbs(current, next) ? current : next));
       // Persist while browsing answer-key / school-key folders so the editor can return there.
-      if (
-        (pathname.includes("/answer-keys") || pathname.includes("/school-keys")) &&
-        !isAnswerKeyEditorPath(pathname)
-      ) {
-        const href =
-          typeof window !== "undefined"
-            ? `${window.location.pathname}${window.location.search}`
-            : pathname;
+      if (isAnswerKeyEditorPath(pathname)) return;
+      const href =
+        typeof window !== "undefined"
+          ? `${window.location.pathname}${window.location.search}`
+          : pathname;
+      if (pathname.includes("/school-keys")) {
+        writeSchoolKeysFolderTrail(href, next);
+        return;
+      }
+      if (pathname.includes("/answer-keys")) {
         writeAnswerKeysFolderTrail(href, next);
       }
     },
@@ -61,13 +76,26 @@ export function DrivePathProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    if (isAnswerKeyEditorPath(pathname)) {
+    const section = keyNavSection(pathname);
+    // Switching Answer Keys ↔ School Keys must not keep the other section's trail.
+    if (
+      previousSection.current !== section &&
+      (previousSection.current === "answer-keys" ||
+        previousSection.current === "school-keys" ||
+        section === "answer-keys" ||
+        section === "school-keys")
+    ) {
+      setCrumbsState([]);
+    }
+    previousSection.current = section;
+
+    if (isSchoolKeysEditorPath(pathname)) {
+      setCrumbsState(readSchoolKeysFolderCrumbs());
+      return;
+    }
+    if (isAnswerKeysEditorPath(pathname)) {
       // Keep folder trail when opening Enter answers / Edit — don't wipe to "Answers".
-      setCrumbsState(
-        pathname.includes("/school-keys/")
-          ? readSchoolKeysFolderCrumbs()
-          : readAnswerKeysFolderCrumbs(),
-      );
+      setCrumbsState(readAnswerKeysFolderCrumbs());
       return;
     }
     if (isResultDetailPath(pathname)) {

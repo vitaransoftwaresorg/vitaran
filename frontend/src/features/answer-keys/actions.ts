@@ -167,9 +167,16 @@ export async function saveAnswerKeyAnswersAction(
     wrongMarks: number;
   },
 ) {
-  const result = await answerKeyService.saveAnswerKeyAnswers(id, input);
-  revalidateAnswerKeyViews();
-  return result;
+  try {
+    const data = await answerKeyService.saveAnswerKeyAnswers(id, input);
+    revalidateAnswerKeyViews();
+    return { ok: true as const, data };
+  } catch (error) {
+    return {
+      ok: false as const,
+      message: error instanceof Error ? error.message : "Could not save answers.",
+    };
+  }
 }
 
 /** Parse a PDF for Import — answers only; nothing is saved until the editor Save. */
