@@ -43,6 +43,7 @@ import {
 } from "../utils/result-columns.js";
 import * as answerKeyRepository from "../repositories/answer-key.repository.js";
 import * as scanRepository from "../scan/repository.js";
+import { isRegradeRunningForTestId } from "../scan/regrade.js";
 import { StudentStatus } from "../generated/prisma/enums.js";
 import * as studentRepository from "../repositories/student.repository.js";
 import { asSubjectRanges } from "../utils/answer-key-parse.js";
@@ -251,6 +252,32 @@ export async function getResultSet(id: string, actor?: ContentActor | SchoolAcco
     throw new AppError(404, "Result not found");
   }
   return dto;
+}
+
+const RESULT_REGRADE_MESSAGE =
+  "OMR re-evaluation is going on. Please visit after some time.";
+
+/** Banner signal for every portal watching this result while sheets are re-marked. */
+export async function getResultSetRegradeStatus(id: string, actor?: ContentActor | SchoolAccountDto) {
+  const dto = await getResultSet(id, actor);
+  const testId = enteredTestId(dto.testId);
+  const regrading = Boolean(testId && isRegradeRunningForTestId(testId));
+  return {
+    regrading,
+    testId: testId || null,
+    message: regrading ? RESULT_REGRADE_MESSAGE : null,
+  };
+}
+
+export async function getPublicResultSetRegradeStatus(id: string) {
+  const dto = await getPublicResultSet(id);
+  const testId = enteredTestId(dto.testId);
+  const regrading = Boolean(testId && isRegradeRunningForTestId(testId));
+  return {
+    regrading,
+    testId: testId || null,
+    message: regrading ? RESULT_REGRADE_MESSAGE : null,
+  };
 }
 
 async function sheetToXlsx(classLevel: number, caption: string[], columns: string[], rows: CellValue[][]) {

@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { useSetDrivePathCrumbs } from "@/components/layout/drive-path-context";
 import { DriveBrowser, type DriveCrumb, type DriveItem } from "@/features/documents/drive-browser";
 import { documentAnswersHref } from "@/features/documents/constants";
 import { displaySectionName } from "@/features/schools/section-label";
@@ -76,6 +77,7 @@ export function SchoolKeysDrive({
   boardsByScope = {},
 }: SchoolKeysDriveProps) {
   const router = useRouter();
+  const setCrumbs = useSetDrivePathCrumbs();
   const [creatingId, setCreatingId] = useState<string | null>(null);
   const [, startCreating] = useTransition();
 
@@ -100,12 +102,12 @@ export function SchoolKeysDrive({
 
   useEffect(() => {
     if (school) rememberAdminNavLabel("school", school.id, school.name);
-    writeSchoolKeysFolderTrail(
-      `${window.location.pathname}${window.location.search}`,
-      folderCrumbs,
-    );
+    const href = `${window.location.pathname}${window.location.search}`;
+    writeSchoolKeysFolderTrail(href, folderCrumbs);
+    // Push into the top navbar immediately — don't wait only on DriveBrowser.
+    setCrumbs?.(folderCrumbs);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schoolId, school?.id, school?.name, programCode, testNumber]);
+  }, [schoolId, school?.id, school?.name, programCode, testNumber, setCrumbs]);
 
   const openSchoolKey = (
     platformKeyId: string,

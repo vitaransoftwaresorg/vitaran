@@ -8,7 +8,9 @@ import type { Prisma } from "../generated/prisma/client.js";
 import * as answerKeyRepository from "../repositories/answer-key.repository.js";
 import * as programRepository from "../repositories/program.repository.js";
 import * as schoolClassRepository from "../repositories/school-class.repository.js";
+import * as adminOperatorRepository from "../repositories/admin-operator.repository.js";
 import * as schoolRepository from "../repositories/school.repository.js";
+import * as teacherRepository from "../repositories/teacher.repository.js";
 import * as sectionRepository from "../repositories/section.repository.js";
 import * as studentRepository from "../repositories/student.repository.js";
 import { recordOmrResult } from "../services/result.service.js";
@@ -955,6 +957,296 @@ export function isOmrEvaluationActiveForTestId(testId: string) {
     if (row.identity.testId.trim().toUpperCase() === needle) return true;
   }
   return false;
+}
+
+export type ActiveOmrScan = {
+  id: string;
+  ownerKey: string;
+  actor: "admin" | "school" | "teacher";
+  who: string;
+  schoolName: string | null;
+  program: string | null;
+  testId: string;
+  classLevel: number | null;
+  mode: "pdf" | "camera" | "both";
+  status: "reading" | "unsaved";
+  previewCount: number;
+  batchId: string | null;
+  fileName: string | null;
+  pageCount: number | null;
+  done: number | null;
+};
+
+type ActiveOmrBucket = {
+  ownerKey: string;
+  actor: ActiveOmrScan["actor"];
+  testId: string;
+  classLevel: number | null;
+  program: string | null;
+  schoolName: string | null;
+  whoHint: string | null;
+  mode: Set<"pdf" | "camera">;
+  status: ActiveOmrScan["status"];
+  previewCount: number;
+  batchId: string | null;
+  fileName: string | null;
+  pageCount: number | null;
+  done: number | null;
+  createdAt: number;
+};
+
+function parseOwnerKey(ownerKey: string): { actor: ActiveOmrScan["actor"]; id: string } | null {
+  const school = ownerKey.match(/^school:(.+)$/);
+  if (school) return { actor: "school", id: school[1]! };
+  const teacher = ownerKey.match(/^teacher:(.+)$/);
+  if (teacher) return { actor: "teacher", id: teacher[1]! };
+  const admin = ownerKey.match(/^admin:(.+)$/);
+  if (admin) return { actor: "admin", id: admin[1]! };
+  return null;
+}
+
+function bucketKey(ownerKey: string, testId: string, classLevel: number | null) {
+  return `${ownerKey}|${testId.toUpperCase()}|${classLevel ?? "any"}`;
+}
+
+/** Live phone/PDF sessions across school, teacher, and admin — for root admin oversight. */
+export async function listActiveOmrScans(): Promise<ActiveOmrScan[]> {
+  purgeExpiredPdfBatches();
+  const buckets = new Map<string, ActiveOmrBucket>();
+
+  const touch = (partial: Omit<ActiveOmrBucket, "mode" | "previewCount" | "status" | "createdAt"> & {
+    mode: "pdf" | "camera";
+    status: ActiveOmrScan["status"];
+    previewCount?: number;
+    createdAt: number;
+  }) => {
+    const key = bucketKey(partial.ownerKey, partial.testId, partial.classLevel);
+    const existing = buckets.get(key);
+    if (!existing) {
+      buckets.set(key, {
+        ...partial,
+        mode: new Set([partial.mode]),
+        previewCount: partial.previewCount ?? 0,
+        status: partial.status,
+        createdAt: partial.createdAt,
+      });
+      return;
+    }
+    existing.mode.add(partial.mode);
+    existing.previewCount += partial.previewCount ?? 0;
+    if (partial.status === "reading") existing.status = "reading";
+    if (!existing.program && partial.program) existing.program = partial.program;
+    if (!existing.schoolName && partial.schoolName) existing.schoolName = partial.schoolName;
+    if (!existing.whoHint && partial.whoHint) existing.whoHint = partial.whoHint;
+    if (!existing.batchId && partial.batchId) existing.batchId = partial.batchId;
+    if (!existing.fileName && partial.fileName) existing.fileName = partial.fileName;
+    if (existing.pageCount == null && partial.pageCount != null) existing.pageCount = partial.pageCount;
+    if (existing.done == null && partial.done != null) existing.done = partial.done;
+    existing.createdAt = Math.min(existing.createdAt, partial.createdAt);
+  };
+
+  for (const batch of pdfBatches.values()) {
+    if (batch.cancelled) continue;
+    let classLevel: number | null = null;
+    let program: string | null = null;
+    let schoolName: string | null = null;
+    let whoHint: string | null = null;
+    let previewCount = 0;
+    for (const item of batch.items) {
+      if (!item.previewId) continue;
+      const row = getPending(item.previewId);
+      if (!row) continue;
+      previewCount += 1;
+      classLevel ??= row.identity.classLevel;
+      program ??= row.identity.programName || row.key.programCode || null;
+      schoolName ??= row.school.name;
+      if (row.context.kind === "teacher") whoHint ??= row.context.teacher.name;
+      else if (row.context.kind === "school") whoHint ??= row.school.name;
+    }
+    touch({
+      ownerKey: batch.owner,
+      actor: parseOwnerKey(batch.owner)?.actor ?? "admin",
+      testId: batch.testId.trim(),
+      classLevel,
+      program,
+      schoolName,
+      whoHint,
+      mode: "pdf",
+      status: batch.finished ? "unsaved" : "reading",
+      previewCount,
+      batchId: batch.id,
+      fileName: batch.fileName,
+      pageCount: batch.pageCount,
+      done: batch.items.length,
+      createdAt: batch.createdAt,
+    });
+  }
+
+  const batchPreviewIds = new Set<string>();
+  for (const batch of pdfBatches.values()) {
+    if (batch.cancelled) continue;
+    for (const item of batch.items) {
+      if (item.previewId) batchPreviewIds.add(item.previewId);
+    }
+  }
+
+  for (const [previewId, row] of pending.entries()) {
+    if (batchPreviewIds.has(previewId)) continue;
+    const ownerKey = ownerOf(row.context);
+    const whoHint =
+      row.context.kind === "teacher"
+        ? row.context.teacher.name
+        : row.context.kind === "school"
+          ? row.school.name
+          : null;
+    touch({
+      ownerKey,
+      actor: row.context.kind,
+      testId: row.identity.testId.trim(),
+      classLevel: row.identity.classLevel,
+      program: row.identity.programName || row.key.programCode || null,
+      schoolName: row.school.name,
+      whoHint,
+      mode: "camera",
+      status: "unsaved",
+      previewCount: 1,
+      batchId: null,
+      fileName: row.fileName || null,
+      pageCount: null,
+      done: null,
+      createdAt: Date.now() - (PREVIEW_TTL_MS - Math.max(0, row.expires - Date.now())),
+    });
+  }
+
+  const labels = new Map<string, string>();
+  await Promise.all(
+    [...new Set([...buckets.values()].map((row) => row.ownerKey))].map(async (ownerKey) => {
+      const parsed = parseOwnerKey(ownerKey);
+      if (!parsed) {
+        labels.set(ownerKey, ownerKey);
+        return;
+      }
+      if (parsed.actor === "school") {
+        const school = await schoolRepository.findSchoolById(parsed.id);
+        labels.set(ownerKey, school?.name ?? `School ${parsed.id.slice(0, 8)}`);
+        return;
+      }
+      if (parsed.actor === "teacher") {
+        const teacher = await teacherRepository.findTeacherById(parsed.id);
+        labels.set(
+          ownerKey,
+          teacher ? `${teacher.name} (teacher)` : `Teacher ${parsed.id.slice(0, 8)}`,
+        );
+        return;
+      }
+      if (parsed.id === "root") {
+        labels.set(ownerKey, "Admin (root)");
+        return;
+      }
+      const admin = await adminOperatorRepository.findAdminOperatorById(parsed.id);
+      labels.set(ownerKey, admin ? `${admin.name} (admin)` : `Admin ${parsed.id.slice(0, 8)}`);
+    }),
+  );
+
+  return [...buckets.values()]
+    .map((row) => {
+      const mode =
+        row.mode.has("pdf") && row.mode.has("camera")
+          ? ("both" as const)
+          : row.mode.has("pdf")
+            ? ("pdf" as const)
+            : ("camera" as const);
+      return {
+        id: bucketKey(row.ownerKey, row.testId, row.classLevel),
+        ownerKey: row.ownerKey,
+        actor: row.actor,
+        who: row.whoHint || labels.get(row.ownerKey) || row.ownerKey,
+        schoolName: row.schoolName,
+        program: row.program,
+        testId: row.testId,
+        classLevel: row.classLevel,
+        mode,
+        status: row.status,
+        previewCount: row.previewCount,
+        batchId: row.batchId,
+        fileName: row.fileName,
+        pageCount: row.pageCount,
+        done: row.done,
+      };
+    })
+    .sort((a, b) => {
+      const test = a.testId.localeCompare(b.testId);
+      if (test) return test;
+      return a.who.localeCompare(b.who);
+    });
+}
+
+/** Admin force-clear of one live OMR session (school/teacher/admin). Does not delete saved OmScan rows. */
+export async function adminResetActiveOmrScan(input: {
+  ownerKey: string;
+  testId: string;
+  classLevel?: number | null;
+}) {
+  purgeExpiredPdfBatches();
+  const ownerKey = input.ownerKey.trim();
+  const needle = input.testId.trim().toUpperCase();
+  if (!ownerKey || !needle) {
+    throw new AppError(400, "Choose an active OMR scan to reset");
+  }
+  if (!parseOwnerKey(ownerKey)) {
+    throw new AppError(400, "Invalid OMR session owner");
+  }
+
+  let clearedBatches = 0;
+  let clearedPreviews = 0;
+
+  for (const [id, batch] of [...pdfBatches.entries()]) {
+    if (batch.cancelled) continue;
+    if (batch.owner !== ownerKey) continue;
+    if (batch.testId.trim().toUpperCase() !== needle) continue;
+    if (input.classLevel != null) {
+      const classes = new Set<number>();
+      for (const item of batch.items) {
+        if (!item.previewId) continue;
+        const row = getPending(item.previewId);
+        if (row) classes.add(row.identity.classLevel);
+      }
+      if (classes.size > 0 && !classes.has(input.classLevel)) continue;
+    }
+    batch.cancelled = true;
+    persistBatch(batch);
+    void dropBatchFiles(batch);
+    pdfBatches.delete(id);
+    clearedBatches += 1;
+  }
+
+  for (const [previewId, row] of [...pending.entries()]) {
+    if (ownerOf(row.context) !== ownerKey) continue;
+    if (row.identity.testId.trim().toUpperCase() !== needle) continue;
+    if (input.classLevel != null && row.identity.classLevel !== input.classLevel) continue;
+    void removePendingDir(row.diskDir);
+    pending.delete(previewId);
+    clearedPreviews += 1;
+  }
+
+  if (clearedBatches === 0 && clearedPreviews === 0) {
+    throw new AppError(404, "That OMR scan is no longer active");
+  }
+
+  const parts = [
+    clearedBatches > 0
+      ? `${clearedBatches} PDF batch${clearedBatches === 1 ? "" : "es"}`
+      : null,
+    clearedPreviews > 0
+      ? `${clearedPreviews} unsaved sheet${clearedPreviews === 1 ? "" : "s"}`
+      : null,
+  ].filter(Boolean);
+
+  return {
+    clearedBatches,
+    clearedPreviews,
+    message: `OMR scan reset — cleared ${parts.join(" and ")}. Saved results were kept.`,
+  };
 }
 
 /**

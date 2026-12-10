@@ -4,6 +4,7 @@ import {
   deleteResultSheet,
   deleteStudentResult,
   getResultSet,
+  getResultSetRegradeStatus,
   getResultSheet,
   getResultSheetFile,
   getClassResultTemplate,
@@ -13,10 +14,12 @@ import {
   getRankCards,
   getResultStats,
   getSchoolResultSet,
+  getSchoolResultSetRegradeStatus,
   getSchoolResultSheet,
   getSchoolRankCards,
   getSchoolResultSheetFile,
   getTeacherResultSet,
+  getTeacherResultSetRegradeStatus,
   getTeacherResultSheet,
   getTeacherRankCards,
   getTeacherResultSheetFile,
@@ -29,6 +32,7 @@ import {
   setResultSheetPublished,
   listPublicResultSets,
   getPublicResultSet,
+  getPublicResultSetRegradeStatus,
   getPublicResultSheet,
   getPublicResultSheetFile,
 } from "../controllers/result.controller.js";
@@ -58,6 +62,7 @@ resultRouter.post("/manual", validate(manualResultSheetSchema), saveManualResult
 resultRouter.get("/class-template", validate(classResultTemplateQuerySchema, "query"), getClassResultTemplate);
 resultRouter.get("/stats", getResultStats);
 resultRouter.get("/:id", validateId, getResultSet);
+resultRouter.get("/:id/regrade-status", validateId, getResultSetRegradeStatus);
 resultRouter.delete("/:id", validateId, deleteResultSet);
 resultRouter.patch("/:id/publish", validateId, validate(publishBodySchema, "body"), setResultSetPublished);
 resultRouter.patch(
@@ -91,6 +96,7 @@ schoolResultRouter.use(requireSchool);
 
 schoolResultRouter.get("/", listSchoolResultSets);
 schoolResultRouter.get("/:id", validateId, getSchoolResultSet);
+schoolResultRouter.get("/:id/regrade-status", validateId, getSchoolResultSetRegradeStatus);
 schoolResultRouter.get("/:id/classes/:classLevel", validateSheet, getSchoolResultSheet);
 schoolResultRouter.get("/:id/classes/:classLevel/file", validateSheet, getSchoolResultSheetFile);
 schoolResultRouter.get("/:id/classes/:classLevel/rank-cards", validateSheet, getSchoolRankCards);
@@ -103,6 +109,7 @@ teacherResultRouter.use(requireTeacher);
 
 teacherResultRouter.get("/", listTeacherResultSets);
 teacherResultRouter.get("/:id", validateId, getTeacherResultSet);
+teacherResultRouter.get("/:id/regrade-status", validateId, getTeacherResultSetRegradeStatus);
 teacherResultRouter.get("/:id/classes/:classLevel", validateSheet, getTeacherResultSheet);
 teacherResultRouter.get("/:id/classes/:classLevel/file", validateSheet, getTeacherResultSheetFile);
 teacherResultRouter.get("/:id/classes/:classLevel/rank-cards", validateSheet, getTeacherRankCards);
@@ -113,6 +120,7 @@ export const publicResultRouter = Router();
 
 publicResultRouter.get("/", validate(listPublicResultSetsQuerySchema, "query"), listPublicResultSets);
 publicResultRouter.get("/:id", validateId, getPublicResultSet);
+publicResultRouter.get("/:id/regrade-status", validateId, getPublicResultSetRegradeStatus);
 publicResultRouter.get("/:id/classes/:classLevel", validateSheet, getPublicResultSheet);
 publicResultRouter.get("/:id/classes/:classLevel/file", validateSheet, getPublicResultSheetFile);
 

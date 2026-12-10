@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { useSetDrivePathCrumbs } from "@/components/layout/drive-path-context";
 import { documentAnswersHref, wasEdited } from "@/features/documents/constants";
 import { DriveBrowser, type DriveCrumb, type DriveItem } from "@/features/documents/drive-browser";
 import {
@@ -43,15 +44,19 @@ type AnswerKeysDriveProps = {
 function scopedItems(items: AnswerKey[], path: DrivePath) {
   return items.filter((item) => {
     if (path.schoolId) return item.school?.id === path.schoolId;
-    if (path.program) return item.type === "REGULAR" && item.program === path.program;
+    // Platform Answer Keys only — school keys (same test ID) live under School Keys.
+    if (path.program) {
+      return item.type === "REGULAR" && !item.school && item.program === path.program;
+    }
     return false;
   });
 }
 
 function fileForClass(items: AnswerKey[], path: DrivePath, classLevel: number) {
-  return scopedItems(items, path).find(
+  const matches = scopedItems(items, path).filter(
     (item) => item.testNumber === path.testNumber && item.classLevel === classLevel,
   );
+  return matches.find((item) => !item.school) ?? matches[0];
 }
 
 export function AnswerKeysDrive({
@@ -110,11 +115,15 @@ export function AnswerKeysDrive({
     });
   }
 
+  const setCrumbs = useSetDrivePathCrumbs();
   useEffect(() => {
-    writeAnswerKeysFolderTrail(`${window.location.pathname}${window.location.search}`, breadcrumbs.slice(1));
+    const folder = breadcrumbs.slice(1);
+    writeAnswerKeysFolderTrail(`${window.location.pathname}${window.location.search}`, folder);
+    // Push into the top navbar immediately — don't wait only on DriveBrowser.
+    setCrumbs?.(folder);
     // path/schoolId drive the breadcrumb contents for this folder.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, schoolId]);
+  }, [path, schoolId, setCrumbs]);
 
   const atRoot = !path.program && !path.schoolId;
   const inCustomSchools = Boolean(customProgram && path.program && !schoolId);

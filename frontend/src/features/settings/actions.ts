@@ -5,6 +5,8 @@ import { ApiError } from "@/services/api-client";
 import {
   diagnoseLogin,
   getDataEntryProgress,
+  listActiveOmrScans,
+  resetActiveOmrScan,
   resetLoginSessions,
   updateAdminSettings,
 } from "@/services/settings";
@@ -55,5 +57,31 @@ export async function resetLoginSessionsAction(type: LoginDiagnoseAccountType, i
     unstable_rethrow(error);
     if (error instanceof ApiError) return { ok: false as const, message: error.message };
     return { ok: false as const, message: "Could not reset sessions." };
+  }
+}
+
+export async function listActiveOmrScansAction() {
+  try {
+    const scans = await listActiveOmrScans();
+    return { ok: true as const, scans };
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof ApiError) return { ok: false as const, message: error.message };
+    return { ok: false as const, message: "Could not load active OMR scans." };
+  }
+}
+
+export async function resetActiveOmrScanAction(input: {
+  ownerKey: string;
+  testId: string;
+  classLevel?: number | null;
+}) {
+  try {
+    const result = await resetActiveOmrScan(input);
+    return { ok: true as const, message: result.message };
+  } catch (error) {
+    unstable_rethrow(error);
+    if (error instanceof ApiError) return { ok: false as const, message: error.message };
+    return { ok: false as const, message: "Could not reset that OMR scan." };
   }
 }

@@ -88,11 +88,43 @@ export async function evaluatedImage(
 
 const running = new Set<string>();
 const rerun = new Set<string>();
+/** Normalized test ID → how many regrade jobs currently use it (results pages poll this). */
+const testIdRefCount = new Map<string, number>();
+const keyToTestId = new Map<string, string>();
 
 /** Per-sheet retries before waiting for another key edit / requeue. */
 const MAX_ATTEMPTS_PER_SCAN = 8;
 const RETRY_BASE_MS = 500;
 const RETRY_MAX_MS = 30_000;
+
+function normalizeTestId(testId: string) {
+  return testId.trim().toLowerCase();
+}
+
+function releaseTestId(normalized: string) {
+  const next = (testIdRefCount.get(normalized) ?? 1) - 1;
+  if (next <= 0) testIdRefCount.delete(normalized);
+  else testIdRefCount.set(normalized, next);
+}
+
+function bindKeyTestId(answerKeyId: string, testId: string) {
+  const next = normalizeTestId(testId);
+  const prev = keyToTestId.get(answerKeyId);
+  if (prev === next) return;
+  if (prev) releaseTestId(prev);
+  if (next) {
+    testIdRefCount.set(next, (testIdRefCount.get(next) ?? 0) + 1);
+    keyToTestId.set(answerKeyId, next);
+    return;
+  }
+  keyToTestId.delete(answerKeyId);
+}
+
+function clearKeyTestId(answerKeyId: string) {
+  const prev = keyToTestId.get(answerKeyId);
+  if (prev) releaseTestId(prev);
+  keyToTestId.delete(answerKeyId);
+}
 
 /**
  * Re-mark every saved sheet of this answer key in the background: marks, flags, the evaluated image
@@ -103,6 +135,12 @@ export function isRegradeRunningForKey(answerKeyId: string) {
   return running.has(answerKeyId);
 }
 
+/** True while any key with this test ID is being re-marked (results page banner). */
+export function isRegradeRunningForTestId(testId: string) {
+  const id = normalizeTestId(testId);
+  return Boolean(id && testIdRefCount.has(id));
+}
+
 export function regradeScansForKey(answerKeyId: string) {
   if (running.has(answerKeyId)) {
     rerun.add(answerKeyId);
@@ -111,6 +149,13 @@ export function regradeScansForKey(answerKeyId: string) {
   running.add(answerKeyId);
   void (async () => {
     try {
+      const stored = await answerKeyRepository.findAnswerKeyById(answerKeyId);
+      const initialTestId = stored?.testId?.trim() || "";
+      if (initialTestId) {
+        bindKeyTestId(answerKeyId, initialTestId);
+        // Let open result pages show the re-evaluation banner right away.
+        notifyContentChanged({ kind: "results", schoolId: stored?.schoolId ?? null });
+      }
       do {
         rerun.delete(answerKeyId);
         await regradeOnce(answerKeyId);
@@ -118,7 +163,10 @@ export function regradeScansForKey(answerKeyId: string) {
     } catch (error) {
       logger.error({ err: error, answerKeyId }, "OMR re-marking failed");
     } finally {
+      clearKeyTestId(answerKeyId);
       running.delete(answerKeyId);
+      // Clear banners / refresh scores on every portal still watching this result.
+      notifyContentChanged({ kind: "results", schoolId: null });
     }
   })();
 }
@@ -129,6 +177,7 @@ async function regradeOnce(answerKeyId: string) {
   const key = await scoringKeyForStored(stored);
   const evaluatedTestId = key.testId?.trim() || "";
   if (evaluatedTestId) {
+    bindKeyTestId(answerKeyId, evaluatedTestId);
     await scanRepository.syncTestIdForKey(answerKeyId, evaluatedTestId);
   }
 

@@ -7,7 +7,7 @@ import { documentAnswersHref } from "@/features/documents/constants";
 import { programLabel } from "@/features/schools/constants";
 import type { TestIdAvailability } from "@/types/answer-key";
 import { checkAnswerKeyTestIdAction } from "./actions";
-import { ANSWER_KEYS_PATH } from "./constants";
+import { ANSWER_KEYS_PATH, SCHOOL_KEYS_PATH } from "./constants";
 import { TEST_ID_MAX_LENGTH, TEST_ID_MIN_LENGTH, TEST_ID_PATTERN } from "./test-id";
 
 type CheckResult = { value: string } & (({ ok: true } & TestIdAvailability) | { ok: false; message: string });
@@ -89,7 +89,13 @@ export function TestIdStatus({ check, length }: { check: TestIdCheck; length: nu
           <XCircle className="mt-px size-3.5 shrink-0" />
           <span>
             Already used by{" "}
-            <Link href={documentAnswersHref(ANSWER_KEYS_PATH, usedBy.id)} className="font-semibold underline">
+            <Link
+              href={documentAnswersHref(
+                usedBy.school && usedBy.type === "REGULAR" ? SCHOOL_KEYS_PATH : ANSWER_KEYS_PATH,
+                usedBy.id,
+              )}
+              className="font-semibold underline"
+            >
               {where}
             </Link>
             . Use a different test ID.

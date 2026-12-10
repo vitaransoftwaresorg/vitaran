@@ -7,6 +7,7 @@ import type {
   LoginDiagnoseAccountType,
   LoginDiagnoseResetResult,
 } from "@/types/login-diagnose";
+import type { ActiveOmrResetResult, ActiveOmrScan } from "@/types/omr-active";
 import type { AppSettings, PublicSettings, UpdateAppSettingsInput } from "@/types/settings";
 
 /** Short TTL — layouts hit this on every soft-nav; live settings still update via SSE. */
@@ -49,5 +50,20 @@ export function resetLoginSessions(type: LoginDiagnoseAccountType, id: string) {
   return adminApi<LoginDiagnoseResetResult>("/admin/settings/login-diagnose/reset", {
     method: "POST",
     body: { type, id },
+  });
+}
+
+export function listActiveOmrScans() {
+  return adminApi<ActiveOmrScan[]>("/admin/settings/omr-active");
+}
+
+export function resetActiveOmrScan(input: {
+  ownerKey: string;
+  testId: string;
+  classLevel?: number | null;
+}) {
+  return adminApi<ActiveOmrResetResult>("/admin/settings/omr-active/reset", {
+    method: "POST",
+    body: input,
   });
 }

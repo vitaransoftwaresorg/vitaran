@@ -1,7 +1,17 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { ClipboardList, KeyRound, Loader2, Mail, Plus, Settings2, Trash2, Users } from "lucide-react";
+import {
+  ClipboardList,
+  KeyRound,
+  Loader2,
+  Mail,
+  Plus,
+  ScanLine,
+  Settings2,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
@@ -25,6 +35,7 @@ import { saveAdminSettingsAction } from "./actions";
 import { AdminEmployeesPanel } from "./admin-employees-panel";
 import { DataEntryPanel } from "./data-entry-panel";
 import { LoginDiagnosePanel } from "./login-diagnose-panel";
+import { OmrActivePanel } from "./omr-active-panel";
 
 type ToggleKey =
   | "maintenance"
@@ -467,6 +478,10 @@ export function AdminSettingsForm({ initial, operators, dataEntry }: AdminSettin
             <KeyRound />
             Login diagnose
           </TabsTrigger>
+          <TabsTrigger value="omr-active" className="px-1">
+            <ScanLine />
+            Active OMR
+          </TabsTrigger>
         </TabsList>
       </div>
 
@@ -480,6 +495,10 @@ export function AdminSettingsForm({ initial, operators, dataEntry }: AdminSettin
 
       <TabsContent value="login-diagnose" className="space-y-6">
         <LoginDiagnosePanel />
+      </TabsContent>
+
+      <TabsContent value="omr-active" className="space-y-6">
+        <OmrActivePanel />
       </TabsContent>
 
       <TabsContent value="general" className="space-y-6">

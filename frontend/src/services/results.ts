@@ -37,6 +37,30 @@ export function getResultSet(id: string) {
   return orNull(adminApi<ResultSet>(setPath(BASE, id)));
 }
 
+export type ResultRegradeStatus = {
+  regrading: boolean;
+  testId: string | null;
+  message: string | null;
+};
+
+export function getResultSetRegradeStatus(id: string) {
+  return adminApi<ResultRegradeStatus>(`${setPath(BASE, id)}/regrade-status`);
+}
+
+export function getSchoolResultSetRegradeStatus(id: string) {
+  return schoolApi<ResultRegradeStatus>(`${setPath(SCHOOL_BASE, id)}/regrade-status`);
+}
+
+export function getTeacherResultSetRegradeStatus(id: string) {
+  return teacherApi<ResultRegradeStatus>(`${setPath(TEACHER_BASE, id)}/regrade-status`);
+}
+
+export async function getPublicResultSetRegradeStatus(id: string): Promise<ResultRegradeStatus> {
+  return apiClient<ResultRegradeStatus>(`${setPath(PUBLIC_BASE, id)}/regrade-status`, {
+    cache: "no-store",
+  });
+}
+
 /** `form` carries the text fields and one `class_N` file per uploaded class. */
 export type ManualResultSheetInput = {
   schoolId: string;

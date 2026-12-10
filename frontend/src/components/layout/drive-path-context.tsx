@@ -57,19 +57,30 @@ export function DrivePathProvider({ children }: { children: ReactNode }) {
 
   const setCrumbs = useCallback(
     (next: DrivePathCrumb[]) => {
-      setCrumbsState((current) => (sameCrumbs(current, next) ? current : next));
+      const section = keyNavSection(pathname);
+      // Drop crumbs from the other keys section so the top trail never mixes.
+      const scoped =
+        section === "school-keys"
+          ? next.filter((crumb) => crumb.href.includes("/school-keys"))
+          : section === "answer-keys"
+            ? next.filter(
+                (crumb) =>
+                  crumb.href.includes("/answer-keys") && !crumb.href.includes("/school-keys"),
+              )
+            : next;
+      setCrumbsState((current) => (sameCrumbs(current, scoped) ? current : scoped));
       // Persist while browsing answer-key / school-key folders so the editor can return there.
       if (isAnswerKeyEditorPath(pathname)) return;
       const href =
         typeof window !== "undefined"
           ? `${window.location.pathname}${window.location.search}`
           : pathname;
-      if (pathname.includes("/school-keys")) {
-        writeSchoolKeysFolderTrail(href, next);
+      if (section === "school-keys") {
+        writeSchoolKeysFolderTrail(href, scoped);
         return;
       }
-      if (pathname.includes("/answer-keys")) {
-        writeAnswerKeysFolderTrail(href, next);
+      if (section === "answer-keys") {
+        writeAnswerKeysFolderTrail(href, scoped);
       }
     },
     [pathname],

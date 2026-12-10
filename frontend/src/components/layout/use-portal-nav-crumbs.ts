@@ -139,7 +139,16 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
   const officeName = useAdminNavLabel("office", officeId);
 
   return useMemo(() => {
-    const folders = driveCrumbs.filter((crumb) => !isSectionRootLabel(crumb.label));
+    // Never mix Answer Keys folder crumbs into School Keys (or the reverse).
+    const folders = driveCrumbs.filter((crumb) => {
+      if (isSectionRootLabel(crumb.label)) return false;
+      const href = crumb.href;
+      if (isSchoolKeysArea) return href.includes("/school-keys");
+      if (isAnswerKeysArea) {
+        return href.includes("/answer-keys") && !href.includes("/school-keys");
+      }
+      return true;
+    });
     const finish = (crumbs: PortalNavCrumb[]) => withoutHomeCrumb(dedupeCrumbs(crumbs));
 
     if (isAnswerKeyEditorPath(pathname)) {
@@ -179,38 +188,80 @@ export function usePortalNavCrumbs(routeCrumbs: PortalNavCrumb[]): PortalNavCrum
       return finish([...withFolderHome, ...trail, { label: leafLabel, href: pathname }]);
     }
 
-    // School Keys folders: School → Program → Test → Class.
+    // School Keys folders: School → Program → Test (from drive crumbs or URL).
     if (pathname === "/admin/school-keys") {
       const section = sectionThrough(routeCrumbs, (href) => /\/school-keys$/.test(href));
       const school = searchParams.get("school");
+      const program = searchParams.get("program");
       const test = searchParams.get("test");
-      const scoped = folders.filter((crumb) => {
+      let trail = folders.filter((crumb) => {
         if (!school) return false;
         // Class leaf only belongs on the answers editor, not the folder list.
         if (isClassLeafLabel(crumb.label)) return false;
         if (!test && /test\s+\d+/i.test(crumb.label)) return false;
         return true;
       });
-      return finish([...section, ...(school ? scoped : [])]);
+      // Rebuild when drive crumbs were cleared / not written yet — keep School Keys trail intact.
+      if (school && trail.length === 0) {
+        const schoolOnly = `${pathname}?school=${encodeURIComponent(school)}`;
+        trail = [{ label: schoolName ?? "School", href: schoolOnly }];
+        if (program) {
+          const programOnly = `${schoolOnly}&program=${encodeURIComponent(program)}`;
+          trail.push({ label: program, href: programOnly });
+          if (test) {
+            trail.push({
+              label: `Test ${test}`,
+              href: `${programOnly}&test=${encodeURIComponent(test)}`,
+            });
+          }
+        }
+      }
+      return finish([...section, ...(school ? trail : [])]);
     }
 
-    // Answer Keys folders: Type → Program → Test (never mix in School Keys crumbs).
+    // Answer Keys folders: Type / School → Program → Test (never mix School Keys crumbs).
     if (
       pathname === "/admin/answer-keys" ||
       pathname === "/school/answer-keys" ||
       pathname === "/teacher/answer-keys"
     ) {
       const section = sectionThrough(routeCrumbs, (href) => /\/answer-keys$/.test(href));
+      const type = searchParams.get("type");
       const program = searchParams.get("program");
       const school = searchParams.get("school");
       const test = searchParams.get("test");
-      const scoped = folders.filter((crumb) => {
-        if (!program && !school && !test) return false;
+      let trail = folders.filter((crumb) => {
+        if (!program && !school && !test && !type) return false;
         if (isClassLeafLabel(crumb.label)) return false;
         if (!test && /test\s+\d+/i.test(crumb.label)) return false;
         return true;
       });
-      return finish([...section, ...(program || school || test ? scoped : [])]);
+      // Rebuild from the URL when drive crumbs are empty so the top trail never disappears.
+      if (trail.length === 0 && (program || school || test || type)) {
+        const params = new URLSearchParams();
+        if (type) params.set("type", type);
+        if (school) {
+          params.set("school", school);
+          trail.push({
+            label: schoolName ?? "School",
+            href: `${pathname}?${params}`,
+          });
+        } else if (type) {
+          trail.push({
+            label: type === "CUSTOMIZED" ? "Customized" : "Regular",
+            href: `${pathname}?${params}`,
+          });
+        }
+        if (program) {
+          params.set("program", program);
+          trail.push({ label: program, href: `${pathname}?${params}` });
+        }
+        if (test) {
+          params.set("test", test);
+          trail.push({ label: `Test ${test}`, href: `${pathname}?${params}` });
+        }
+      }
+      return finish([...section, ...(program || school || test || type ? trail : [])]);
     }
 
     if (isResultsEnterPath(pathname)) {

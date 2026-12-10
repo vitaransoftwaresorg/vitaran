@@ -24,7 +24,6 @@ import {
   parseAnswerKeyPdf,
   type ParsedAnswerKey,
 } from "../utils/answer-key-parse.js";
-import { findPlatformKeyFor, mergePlatformAndSchoolKey } from "../scan/key-merge.js";
 import { isOmrEvaluationActiveForTestId } from "../scan/service.js";
 import { isRegradeRunningForKey, regradeScansForKey, scoringFingerprint } from "../scan/regrade.js";
 import { AppError } from "../utils/app-error.js";
@@ -282,9 +281,16 @@ export async function listRecentAnswerKeys({
   type,
   schoolId,
 }: ListAnswerKeysQuery) {
-  // Section school keys live under School Keys — keep them out of the main drive.
+  // Answer Keys drive is platform (or customized-school) only — never mix in School Keys rows
+  // that share the same test ID / class slot.
   const where: Prisma.AnswerKeyWhereInput[] = [
-    { testNumber, type, sectionId: null, ...(program ? { programCode: program } : {}) },
+    {
+      testNumber,
+      type,
+      sectionId: null,
+      ...(schoolId ? {} : { schoolId: null }),
+      ...(program ? { programCode: program } : {}),
+    },
   ];
   if (schoolId) {
     const school = await schoolRepository.findSchoolById(schoolId);
@@ -866,10 +872,16 @@ function schoolKeyHasAnswers(row: AnswerKeySummary) {
   return Object.keys(asAnswers(row.answers)).length > 0;
 }
 
+/** Live for portals only when published with answers — publish stays independent of the platform key. */
+function schoolKeyIsLive(row: AnswerKeySummary) {
+  return Boolean(row.published) && schoolKeyHasAnswers(row);
+}
+
 /**
- * Regular schools see platform keys plus their own overrides. When a school key
- * with answers exists for the same test/class (or the same test ID), hide the
- * platform key so school and teacher portals only show the school version.
+ * Regular schools see platform keys plus their own school keys. A published school
+ * key with answers is shown instead of the platform key for the same test/class
+ * (or test ID). Unpublished school keys stay admin-only so the platform key can stay live.
+ * Answers are never merged — each key keeps its own answers even with the same test ID.
  */
 function preferSchoolKeysOverPlatform(
   rows: AnswerKeySummary[],
@@ -878,15 +890,14 @@ function preferSchoolKeysOverPlatform(
   const schoolSlots = new Set<string>();
   const schoolTestIds = new Set<string>();
   for (const row of rows) {
-    if (row.schoolId !== schoolId || !schoolKeyHasAnswers(row)) continue;
+    if (row.schoolId !== schoolId || !schoolKeyIsLive(row)) continue;
     schoolSlots.add(`${row.programCode}:${row.testNumber}:${row.classLevel}`);
     const testId = enteredTestId(row.testId);
     if (testId) schoolTestIds.add(testId.toLowerCase());
   }
   return rows.filter((row) => {
-    // Empty school-key drafts stay admin-only; portals keep the platform key until
-    // the school key has answers.
-    if (row.schoolId === schoolId && !schoolKeyHasAnswers(row)) return false;
+    // Empty / unpublished school keys stay admin-only; portals keep the platform key.
+    if (row.schoolId === schoolId && !schoolKeyIsLive(row)) return false;
     if (row.schoolId) return true;
     if (schoolSlots.size === 0 && schoolTestIds.size === 0) return true;
     const slot = `${row.programCode}:${row.testNumber}:${row.classLevel}`;
@@ -896,24 +907,6 @@ function preferSchoolKeysOverPlatform(
   });
 }
 
-type PlatformKey = NonNullable<Awaited<ReturnType<typeof findPlatformKeyFor>>>;
-
-/** School/teacher view: fill missing questions from the platform key. */
-async function overlayPlatformAnswers<T extends AnswerKeySummary | AnswerKeyDetail>(
-  row: T,
-  cache?: Map<string, PlatformKey | null>,
-): Promise<T> {
-  if (!row.schoolId) return row;
-  const cacheKey = `${row.testId ?? ""}|${row.classLevel}|${row.programCode ?? ""}`;
-  let platform: PlatformKey | null | undefined = cache?.get(cacheKey);
-  if (platform === undefined) {
-    platform = await findPlatformKeyFor(row);
-    cache?.set(cacheKey, platform);
-  }
-  if (!platform) return row;
-  return mergePlatformAndSchoolKey(platform, row) as T;
-}
-
 export async function listVisibleAnswerKeys(actor: ContentActor) {
   const school = contentSchool(actor);
   const rows = await answerKeyRepository.findAnswerKeys(await buildAnswerKeyAccessFilter(actor));
@@ -921,11 +914,7 @@ export async function listVisibleAnswerKeys(actor: ContentActor) {
     school.type === SchoolType.REGULAR
       ? preferSchoolKeysOverPlatform(rows, school.id)
       : rows;
-  const platformCache = new Map<string, PlatformKey | null>();
-  const merged = await Promise.all(
-    visible.map((row) => overlayPlatformAnswers(row, platformCache)),
-  );
-  return answerKeyDtos(merged, true);
+  return answerKeyDtos(visible, true);
 }
 
 export async function countVisibleAnswerKeys(actor: ContentActor) {
@@ -1101,7 +1090,7 @@ export async function getAnswerKeyPdf(id: string, actor: ContentActor) {
     await buildAnswerKeyAccessFilter(actor),
   );
   if (!found) throw new AppError(404, "Answer key not found");
-  const row = await overlayPlatformAnswers(found);
+  const row = found;
   const answers = asAnswers(row.answers);
   if (Object.keys(answers).length === 0) throw new AppError(404, "No answers published for this test yet");
 
@@ -1145,8 +1134,8 @@ export async function getVisibleAnswerKey(id: string, actor: ContentActor) {
   );
   const promoted = found ? await promoteEmptyDraftCorrectMarks(found) : found;
   if (!promoted) throw new AppError(404, "Answer key not found");
-  // School/teacher see the full paper: platform answers + school overrides.
-  return answerKeyDto(await overlayPlatformAnswers(promoted));
+  // School and platform keys stay separate — do not merge answers by test ID.
+  return answerKeyDto(promoted);
 }
 
 /** Public site: list regular answer keys (unpublished shown as Not Published, not openable). */

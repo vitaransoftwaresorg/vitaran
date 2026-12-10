@@ -44,6 +44,22 @@ export const getResultSet: RequestHandler<IdParams> = async (req, res) => {
   sendSuccess(res, await resultService.getResultSet(req.params.id));
 };
 
+export const getResultSetRegradeStatus: RequestHandler<IdParams> = async (req, res) => {
+  sendSuccess(res, await resultService.getResultSetRegradeStatus(req.params.id));
+};
+
+export const getSchoolResultSetRegradeStatus: RequestHandler<IdParams> = async (req, res) => {
+  sendSuccess(res, await resultService.getResultSetRegradeStatus(req.params.id, signedInSchool(res)));
+};
+
+export const getTeacherResultSetRegradeStatus: RequestHandler<IdParams> = async (req, res) => {
+  sendSuccess(res, await resultService.getResultSetRegradeStatus(req.params.id, signedInTeacher(res)));
+};
+
+export const getPublicResultSetRegradeStatus: RequestHandler<IdParams> = async (req, res) => {
+  sendSuccess(res, await resultService.getPublicResultSetRegradeStatus(req.params.id));
+};
+
 export const getClassResultTemplate: RequestHandler = async (req, res) => {
   sendSuccess(
     res,

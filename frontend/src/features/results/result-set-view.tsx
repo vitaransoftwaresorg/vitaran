@@ -9,11 +9,21 @@ import {
   PUBLIC_RESULTS_PATH,
   RESULTS_PATH,
   SCHOOL_RESULTS_PATH,
+  TEACHER_RESULTS_PATH,
   resultProgramLabel,
   resultSheetDownloadHref,
 } from "./constants";
 import { ResultClassTabs } from "./result-class-tabs";
+import { ResultRegradeBanner, type ResultRegradePortal } from "./result-regrade-banner";
 import { ResultSheetCard } from "./result-sheet-card";
+
+function regradePortalFor(basePath: string): ResultRegradePortal {
+  if (basePath === RESULTS_PATH) return "admin";
+  if (basePath === SCHOOL_RESULTS_PATH) return "school";
+  if (basePath === TEACHER_RESULTS_PATH) return "teacher";
+  if (basePath === PUBLIC_RESULTS_PATH) return "public";
+  return "admin";
+}
 
 type ResultSetViewProps = {
   resultSet: ResultSet;
@@ -68,6 +78,7 @@ export function ResultSetView({
 
   return (
     <div className="space-y-4">
+      <ResultRegradeBanner resultSetId={resultSet.id} portal={regradePortalFor(basePath)} />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="min-w-0">

@@ -4,6 +4,7 @@ import {
   resetLoginSessions,
 } from "../controllers/login-diagnose.controller.js";
 import { getDataEntryProgress, getPendingSchoolsPdf } from "../controllers/data-entry.controller.js";
+import { listActiveOmrScans, resetActiveOmrScan } from "../controllers/omr-active.controller.js";
 import { getAdminSettings, getPublicSettings, updateAdminSettings } from "../controllers/settings.controller.js";
 import { requireRootAdmin } from "../middleware/authenticate.js";
 import { validate } from "../middleware/validate.js";
@@ -12,6 +13,7 @@ import {
   loginDiagnoseQuerySchema,
   loginDiagnoseResetSchema,
 } from "../schemas/login-diagnose.schema.js";
+import { omrActiveResetSchema } from "../schemas/omr-active.schema.js";
 import { updateAppSettingsSchema } from "../schemas/settings.schema.js";
 
 /** Public maintenance flag for school/teacher portals. */
@@ -38,4 +40,10 @@ adminSettingsRouter.post(
   "/login-diagnose/reset",
   validate(loginDiagnoseResetSchema),
   resetLoginSessions,
+);
+adminSettingsRouter.get("/omr-active", listActiveOmrScans);
+adminSettingsRouter.post(
+  "/omr-active/reset",
+  validate(omrActiveResetSchema),
+  resetActiveOmrScan,
 );

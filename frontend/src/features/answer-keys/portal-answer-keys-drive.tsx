@@ -24,20 +24,21 @@ type PortalAnswerKeysDriveProps = {
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /**
- * When a school key has answers for a class/test, drop the platform key so the
- * portal never lists both for the same class.
+ * A published school key with answers is shown instead of the platform key for that
+ * class/test. Answers stay separate — same test ID does not merge the two keys.
+ * Unpublished school keys stay hidden so the platform key can stay independently live.
  */
 function preferSchoolKeys(documents: AnswerKey[]): AnswerKey[] {
   const slots = new Set<string>();
   const testIds = new Set<string>();
   for (const doc of documents) {
-    if (!doc.school || !(doc.answerCount ?? 0)) continue;
+    if (!doc.school || !(doc.answerCount ?? 0) || !doc.published) continue;
     slots.add(`${doc.program}:${doc.testNumber}:${doc.classLevel}`);
     const testId = doc.testId?.trim().toLowerCase();
     if (testId) testIds.add(testId);
   }
   return documents.filter((doc) => {
-    if (doc.school && !(doc.answerCount ?? 0)) return false;
+    if (doc.school && (!(doc.answerCount ?? 0) || !doc.published)) return false;
     if (doc.school) return true;
     const slot = `${doc.program}:${doc.testNumber}:${doc.classLevel}`;
     if (slots.has(slot)) return false;

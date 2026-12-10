@@ -822,7 +822,10 @@ export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }:
             </>
           ) : null}
           {Object.keys(answers).length > 0 ? (
-            <AnswerKeyPdfActions basePath={ANSWER_KEYS_PATH} id={answerKey.id} />
+            <AnswerKeyPdfActions
+              basePath={onSchoolKeysSection ? SCHOOL_KEYS_PATH : ANSWER_KEYS_PATH}
+              id={answerKey.id}
+            />
           ) : null}
           {!locked || !readOnly || Object.keys(answers).length === 0 ? (
             <div className="flex flex-col items-end gap-1 pl-3">

@@ -4,7 +4,7 @@ import {
   SchoolKeysDrive,
   type SchoolKeyBoard,
 } from "@/features/answer-keys/school-keys-drive";
-import { ANSWER_KEYS_PATH } from "@/features/answer-keys/constants";
+import { SCHOOL_KEYS_PATH } from "@/features/answer-keys/constants";
 import { listSchoolSectionKeys } from "@/services/answer-keys";
 import { listAdminSchoolSections } from "@/services/sections";
 import { listSchoolOptions } from "@/services/schools";
@@ -35,8 +35,9 @@ export default async function AdminSchoolKeysPage({
   // School Keys lists regular schools only — never customized.
   const schools = allSchools.filter((item) => item.type === "REGULAR");
   const requested = schoolId ? allSchools.find((item) => item.id === schoolId) : undefined;
+  // Customized schools live under Answer Keys — never jump the School Keys trail there.
   if (requested?.type === "CUSTOMIZED") {
-    redirect(`${ANSWER_KEYS_PATH}?school=${encodeURIComponent(requested.id)}`);
+    redirect(SCHOOL_KEYS_PATH);
   }
 
   const school = schoolId ? schools.find((item) => item.id === schoolId) : undefined;

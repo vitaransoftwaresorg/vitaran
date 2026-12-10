@@ -89,11 +89,13 @@ function readFolderCrumbs(storageKey: string): AnswerKeysFolderCrumb[] {
 /** Persist Answer Keys folder trail only — never writes School Keys storage. */
 export function writeAnswerKeysFolderTrail(href: string, crumbs: AnswerKeysFolderCrumb[]) {
   if (typeof window === "undefined") return;
+  if (!isAnswerKeysFolderHref(href)) return;
   try {
-    if (isAnswerKeysFolderHref(href)) {
-      window.sessionStorage.setItem(ANSWER_KEYS_FOLDER_STORAGE, href);
-    }
-    window.sessionStorage.setItem(ANSWER_KEYS_FOLDER_CRUMBS, JSON.stringify(crumbs));
+    window.sessionStorage.setItem(ANSWER_KEYS_FOLDER_STORAGE, href);
+    window.sessionStorage.setItem(
+      ANSWER_KEYS_FOLDER_CRUMBS,
+      JSON.stringify(crumbs.filter((crumb) => isAnswerKeysFolderHref(crumb.href))),
+    );
   } catch {
     // ignore
   }
@@ -102,11 +104,13 @@ export function writeAnswerKeysFolderTrail(href: string, crumbs: AnswerKeysFolde
 /** Persist School Keys folder trail only — never writes Answer Keys storage. */
 export function writeSchoolKeysFolderTrail(href: string, crumbs: AnswerKeysFolderCrumb[]) {
   if (typeof window === "undefined") return;
+  if (!isSchoolKeysFolderHref(href)) return;
   try {
-    if (isSchoolKeysFolderHref(href)) {
-      window.sessionStorage.setItem(SCHOOL_KEYS_FOLDER_STORAGE, href);
-    }
-    window.sessionStorage.setItem(SCHOOL_KEYS_FOLDER_CRUMBS, JSON.stringify(crumbs));
+    window.sessionStorage.setItem(SCHOOL_KEYS_FOLDER_STORAGE, href);
+    window.sessionStorage.setItem(
+      SCHOOL_KEYS_FOLDER_CRUMBS,
+      JSON.stringify(crumbs.filter((crumb) => isSchoolKeysFolderHref(crumb.href))),
+    );
   } catch {
     // ignore
   }

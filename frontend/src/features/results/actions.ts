@@ -121,3 +121,29 @@ export async function deleteResultSheetAction(id: string, classLevel: number) {
   if (result.ok) revalidateResultViews();
   return result;
 }
+
+/** Poll while OMR re-marks this result’s test ID after an answer-key change. */
+export async function getResultRegradeStatusAction(
+  id: string,
+  portal: "admin" | "school" | "teacher" | "public",
+) {
+  try {
+    const status =
+      portal === "school"
+        ? await resultService.getSchoolResultSetRegradeStatus(id)
+        : portal === "teacher"
+          ? await resultService.getTeacherResultSetRegradeStatus(id)
+          : portal === "public"
+            ? await resultService.getPublicResultSetRegradeStatus(id)
+            : await resultService.getResultSetRegradeStatus(id);
+    return { ok: true as const, ...status };
+  } catch (error) {
+    return {
+      ok: false as const,
+      regrading: false,
+      testId: null as string | null,
+      message: null as string | null,
+      messageError: error instanceof Error ? error.message : "Could not check re-evaluation status.",
+    };
+  }
+}

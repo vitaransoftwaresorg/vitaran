@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AnswerKeyAnswersEditor } from "@/features/answer-keys/answer-key-answers-editor";
-import { ANSWER_KEYS_PATH, SCHOOL_KEYS_PATH } from "@/features/answer-keys/constants";
+import { SCHOOL_KEYS_PATH } from "@/features/answer-keys/constants";
 import { SchoolKeyNavTrail } from "@/features/answer-keys/school-key-nav-trail";
 import { displaySectionName } from "@/features/schools/section-label";
 import { getAnswerKey } from "@/services/answer-keys";
 import { listAdminPrograms } from "@/services/programs";
 import { getSchool } from "@/services/schools";
-import { documentAnswersHref } from "@/features/documents/constants";
 
 export const metadata: Metadata = { title: "School key answers" };
 export const maxDuration = 300;
@@ -22,10 +21,10 @@ export default async function SchoolKeyAnswersPage({
   // Deleted or missing school keys — return to the drive instead of a hard 404.
   if (!answerKey || !answerKey.school) redirect(SCHOOL_KEYS_PATH);
 
-  // Customized schools belong under Answer Keys only.
+  // Customized schools belong under Answer Keys — leave School Keys navigation alone.
   const school = await getSchool(answerKey.school.id);
   if ((school?.type ?? answerKey.type) === "CUSTOMIZED") {
-    redirect(documentAnswersHref(ANSWER_KEYS_PATH, id));
+    redirect(SCHOOL_KEYS_PATH);
   }
 
   const program = programs.find((row) => row.code === answerKey.program);

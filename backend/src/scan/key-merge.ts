@@ -24,7 +24,8 @@ export function mergePlatformAndSchoolKey<T extends KeyRow>(platform: T, school:
     type: school.type,
     testId: school.testId || platform.testId,
     published: school.published,
-    publishedAt: school.publishedAt ?? platform.publishedAt,
+    // Keep publish metadata on the school row only — never inherit platform publishedAt.
+    publishedAt: school.published ? school.publishedAt : null,
     answers: {
       ...asAnswers(platform.answers),
       ...asAnswers(school.answers),
@@ -54,6 +55,7 @@ export async function findPlatformKeyFor(schoolKey: KeyRow): Promise<KeyRow | nu
 export async function scoringKeyForStored(key: KeyRow): Promise<KeyRow> {
   if (!key.schoolId) return key;
   const platform = await findPlatformKeyFor(key);
-  if (!platform) return key;
+  // School keys stand alone when the platform key is missing, empty, or unpublished.
+  if (!platform?.published || !keyHasAnswers(platform)) return key;
   return mergePlatformAndSchoolKey(platform, key);
 }

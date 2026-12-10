@@ -16,15 +16,15 @@ export function answerKeyPublishMessages(kind: AnswerKeyPublishKind) {
   switch (kind) {
     case "school":
       return {
-        on: "School key published. This school sees it instead of the platform key.",
-        off: "School key hidden. This school uses the platform key again (if that one is published).",
+        on: "School key published. Teachers and the school portal can open this key.",
+        off: "School key hidden. Only admins can open it until you publish again.",
         statusOn: "Published",
         statusOff: "Hidden",
         menuOn: "Publish school key",
         menuOff: "Hide school key",
-        detailOn: "Published · Replaces platform key for this school",
-        detailOff: "Hidden · School falls back to platform key",
-        hint: "Publishing makes this school’s override live for teachers and the school portal. While hidden, they keep using the platform key if it is published.",
+        detailOn: "Published · Visible to this school",
+        detailOff: "Hidden · Only admins can open this school key",
+        hint: "This school key is separate from the platform key (even with the same test ID). Publishing only controls this school’s key — it does not publish or replace the platform key.",
       };
     case "customized":
       return {
@@ -40,7 +40,7 @@ export function answerKeyPublishMessages(kind: AnswerKeyPublishKind) {
       };
     default:
       return {
-        on: "Platform key published. All schools on this program can open it (unless they have their own school key).",
+        on: "Platform key published. Schools on this program can open it.",
         off: "Platform key hidden. Schools and teachers cannot open it until you publish again.",
         statusOn: "Published",
         statusOff: "Hidden",
@@ -48,7 +48,7 @@ export function answerKeyPublishMessages(kind: AnswerKeyPublishKind) {
         menuOff: "Hide platform key",
         detailOn: "Published · Visible to schools on this program",
         detailOff: "Hidden · Only admins can open this platform key",
-        hint: "Publishing makes this the shared key for every school on the program. A published school key still overrides it for that school only.",
+        hint: "This platform key is separate from any school key (even with the same test ID). Publishing only controls the shared program key — school keys keep their own publish state.",
       };
   }
 }
