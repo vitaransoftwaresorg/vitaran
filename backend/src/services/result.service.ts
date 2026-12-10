@@ -18,6 +18,7 @@ import {
 } from "../schemas/result.schema.js";
 import { AppError } from "../utils/app-error.js";
 import { notifyContentChanged } from "../utils/content-events.js";
+import { logger } from "../utils/logger.js";
 import ExcelJS from "exceljs";
 import type { CellValue } from "../utils/excel.js";
 import {
@@ -496,17 +497,14 @@ async function peerTotalsFor(
 }
 
 /**
- * After one school saves, refresh overall (and class) ranks on every other sheet
- * for the same test + class so published tables stay in sync.
+ * Rebuild overall/class ranks for every school sheet on this test + class.
+ * Runs in the background after Save so the scanned school is not blocked.
  */
-async function refreshPeerRanks(
-  testNumber: number,
-  classLevel: number,
-  sourceResultSetId: string,
-) {
+async function refreshPeerRanks(testNumber: number, classLevel: number) {
   const sheets = await resultRepository.listSheetsForTestClass(testNumber, classLevel);
+  if (sheets.length <= 1) return;
+  const schools = new Set<string>();
   for (const sheet of sheets) {
-    if (sheet.resultSet.id === sourceResultSetId) continue;
     const columns = sheet.columns as string[];
     const rows = sheet.rows.map(({ values }) => values as CellValue[]);
     const peers = await peerTotalsFor(
@@ -535,7 +533,41 @@ async function refreshPeerRanks(
       sheet.published,
       { skipPeerRefresh: true },
     );
+    schools.add(sheet.resultSet.schoolId);
   }
+  for (const schoolId of schools) {
+    notifyContentChanged({ kind: KIND, schoolId });
+  }
+}
+
+/** Coalesce peer-rank rebuilds so Save all does not stack one Excel wave per sheet. */
+const peerRankRunning = new Set<string>();
+const peerRankRerun = new Set<string>();
+
+function peerRankJobKey(testNumber: number, classLevel: number) {
+  return `${testNumber}:${classLevel}`;
+}
+
+/** Fire-and-forget: current school save returns fast; peer Excels update in the background. */
+function schedulePeerRankRefresh(testNumber: number, classLevel: number) {
+  const key = peerRankJobKey(testNumber, classLevel);
+  if (peerRankRunning.has(key)) {
+    peerRankRerun.add(key);
+    return;
+  }
+  peerRankRunning.add(key);
+  void (async () => {
+    try {
+      do {
+        peerRankRerun.delete(key);
+        await refreshPeerRanks(testNumber, classLevel);
+      } while (peerRankRerun.has(key));
+    } catch (error) {
+      logger.error({ err: error, testNumber, classLevel }, "Background peer-rank refresh failed");
+    } finally {
+      peerRankRunning.delete(key);
+    }
+  })();
 }
 
 async function writeClassSheet(
@@ -585,7 +617,8 @@ async function writeClassSheet(
     );
     if (synced) resultSet = synced;
     if (!options?.skipPeerRefresh) {
-      await refreshPeerRanks(meta.testNumber, classLevel, resultSet.id);
+      // Peer school Excels only need rank updates — do that after this save returns.
+      schedulePeerRankRefresh(meta.testNumber, classLevel);
     }
     notifyContentChanged({ kind: KIND, schoolId: resultSet.school.id, adminOnly: !resultSet.published });
     return resultSet;
