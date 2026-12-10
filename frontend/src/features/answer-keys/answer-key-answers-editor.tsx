@@ -757,7 +757,9 @@ export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }:
           <p className="font-semibold">
             {published ? publishCopy.detailOn : publishCopy.detailOff}
           </p>
-          <p className="mt-1 text-[13px] leading-snug opacity-90">{publishCopy.hint}</p>
+          {publishCopy.hint ? (
+            <p className="mt-1 text-[13px] leading-snug opacity-90">{publishCopy.hint}</p>
+          ) : null}
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

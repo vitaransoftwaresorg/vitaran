@@ -24,7 +24,7 @@ export function answerKeyPublishMessages(kind: AnswerKeyPublishKind) {
         menuOff: "Hide school key",
         detailOn: "Published · Visible to this school",
         detailOff: "Hidden · Only admins can open this school key",
-        hint: "This school key is separate from the platform key (even with the same test ID). Publishing only controls this school’s key — it does not publish or replace the platform key.",
+        hint: "",
       };
     case "customized":
       return {
@@ -48,7 +48,7 @@ export function answerKeyPublishMessages(kind: AnswerKeyPublishKind) {
         menuOff: "Hide platform key",
         detailOn: "Published · Visible to schools on this program",
         detailOff: "Hidden · Only admins can open this platform key",
-        hint: "This platform key is separate from any school key (even with the same test ID). Publishing only controls the shared program key — school keys keep their own publish state.",
+        hint: "",
       };
   }
 }
