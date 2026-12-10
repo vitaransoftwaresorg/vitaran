@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
-import { ChevronDown, Download, Eye, FileDown, Loader2, X } from "lucide-react";
+import { Download, Eye, FileDown, Loader2, X } from "lucide-react";
 import { ImageZoomPane } from "@/components/shared/image-zoom-pane";
 import { Button } from "@/components/ui/button";
 import {
