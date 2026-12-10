@@ -1337,18 +1337,15 @@ export async function checkTestId(context: ScanContext, testId: string) {
   const school = contextSchool(context);
   const enrolledPrograms = contextProgramCodes(context);
   // Drafts with no saved answers are not usable for OMR — hide them from the check.
-  let keys = (await answerKeyRepository.findAnswerKeys({})).filter(
-    (key) =>
-      key.testId?.trim().toUpperCase() === value &&
-      keyHasAnswers(key) &&
-      (!school || keyVisibleTo(key, school)),
-  );
+  let keys = (
+    await answerKeyRepository.findAnswerKeys({
+      testId: { equals: value, mode: "insensitive" },
+    })
+  ).filter((key) => keyHasAnswers(key) && (!school || keyVisibleTo(key, school)));
   // School / teacher: only keys for programs this school offers (no multi-program picker).
   if (school && enrolledPrograms) {
     keys = keys.filter(
-      (key) =>
-        key.schoolId === school.id ||
-        enrolledPrograms.has(key.programCode),
+      (key) => key.schoolId === school.id || enrolledPrograms.has(key.programCode),
     );
   }
   if (!keys.length) {
@@ -1371,8 +1368,56 @@ export async function checkTestId(context: ScanContext, testId: string) {
       sectionName: section || null,
     };
   };
-  // Admin OMR picker: only when this regular test ID has ≥1 filled School Keys override.
-  // Empty → no dropdown. Customized school keys never appear here.
+  const platformKeys = keys.filter((key) => !key.school && key.type === SchoolType.REGULAR);
+  const customizedKeys = keys.filter((key) => key.type === SchoolType.CUSTOMIZED && key.school);
+  // Prefer platform rows for shared test IDs; otherwise show customized (or any) keys.
+  const displayKeys = platformKeys.length
+    ? platformKeys
+    : customizedKeys.length
+      ? customizedKeys
+      : keys;
+  // Admin: one selectable key per program when this test ID spans multiple programs.
+  // Prefer platform REGULAR, then any filled key for that program.
+  const programKeys =
+    context.kind === "admin"
+      ? (() => {
+          const byProgram = new Map<
+            string,
+            {
+              id: string;
+              programCode: string;
+              programName: string;
+              classLevel: number;
+              testNumber: number;
+              rank: number;
+            }
+          >();
+          const rankOf = (key: (typeof keys)[number]) => {
+            if (!key.school && key.type === SchoolType.REGULAR) return 0;
+            if (key.type === SchoolType.CUSTOMIZED && key.school) return 1;
+            if (isRegularSchoolOverride(key)) return 2;
+            return 3;
+          };
+          for (const key of keys) {
+            const rank = rankOf(key);
+            const existing = byProgram.get(key.programCode);
+            if (existing && existing.rank <= rank) continue;
+            byProgram.set(key.programCode, {
+              id: key.id,
+              programCode: key.programCode,
+              programName: toKeyRow(key).programName,
+              classLevel: key.classLevel,
+              testNumber: key.testNumber,
+              rank,
+            });
+          }
+          return [...byProgram.values()]
+            .map(({ rank: _rank, ...row }) => row)
+            .sort((a, b) => a.programName.localeCompare(b.programName));
+        })()
+      : [];
+  // Admin OMR school-key picker: only when this test ID has ≥1 filled School Keys override.
+  // Scope to the selected program when admin already picked one (client filters too).
   const schoolKeys =
     context.kind === "admin"
       ? (() => {
@@ -1391,7 +1436,7 @@ export async function checkTestId(context: ScanContext, testId: string) {
           >();
           for (const key of keys) {
             if (!isRegularSchoolOverride(key) || !key.school) continue;
-            const existing = bySchool.get(key.schoolId!);
+            const existing = bySchool.get(`${key.schoolId}:${key.programCode}`);
             const row = {
               id: key.id,
               schoolId: key.school.id,
@@ -1402,53 +1447,13 @@ export async function checkTestId(context: ScanContext, testId: string) {
               programCode: key.programCode,
               programName: toKeyRow(key).programName,
             };
-            // Prefer class-wide key (no section) when both exist for the same school.
+            // Prefer class-wide key (no section) when both exist for the same school/program.
             if (!existing || (existing.sectionId && !row.sectionId)) {
-              bySchool.set(key.schoolId!, row);
+              bySchool.set(`${key.schoolId}:${key.programCode}`, row);
             }
           }
           return [...bySchool.values()].sort((a, b) =>
             a.schoolName.localeCompare(b.schoolName),
-          );
-        })()
-      : [];
-  const platformKeys = keys.filter((key) => !key.school && key.type === SchoolType.REGULAR);
-  const customizedKeys = keys.filter((key) => key.type === SchoolType.CUSTOMIZED && key.school);
-  // Prefer platform rows for shared test IDs; otherwise show customized (or any) keys.
-  const displayKeys = platformKeys.length
-    ? platformKeys
-    : customizedKeys.length
-      ? customizedKeys
-      : keys;
-  // Admin: selectable platform keys when the same test ID exists on more than one program.
-  const programKeys =
-    context.kind === "admin"
-      ? (() => {
-          const byProgram = new Map<
-            string,
-            {
-              id: string;
-              programCode: string;
-              programName: string;
-              classLevel: number;
-              testNumber: number;
-            }
-          >();
-          for (const key of platformKeys) {
-            const row = {
-              id: key.id,
-              programCode: key.programCode,
-              programName: toKeyRow(key).programName,
-              classLevel: key.classLevel,
-              testNumber: key.testNumber,
-            };
-            const existing = byProgram.get(key.programCode);
-            if (!existing || Number(key.published) > 0) {
-              byProgram.set(key.programCode, row);
-            }
-          }
-          return [...byProgram.values()].sort((a, b) =>
-            a.programName.localeCompare(b.programName),
           );
         })()
       : [];

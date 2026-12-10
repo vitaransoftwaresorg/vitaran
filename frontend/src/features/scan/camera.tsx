@@ -299,12 +299,12 @@ export function ScanCamera({
       toast.error("Enter the 6-digit test ID from the answer key first.");
       return false;
     }
-    if (!patternReady) {
-      toast.error(`Choose the exam pattern (${patternHint}).`);
-      return false;
-    }
     if (showProgramKeyPicker && programKeyPick == null) {
       toast.error("Select which program answer key to use.");
+      return false;
+    }
+    if (!patternReady) {
+      toast.error(`Choose the exam pattern (${patternHint}).`);
       return false;
     }
     if (showSchoolKeyPicker && schoolKeyPick == null) {
@@ -371,9 +371,9 @@ export function ScanCamera({
     }));
     const pickValid = programKeyPick != null && programKeys.some((row) => row.id === programKeyPick);
     return (
-      <div className="space-y-1.5">
-        <Label htmlFor={id} className="text-xs font-semibold tracking-wider text-neutral-500 uppercase">
-          Program key
+      <div className="space-y-1.5 rounded-xl border border-brand-200 bg-brand-50/60 p-3">
+        <Label htmlFor={id} className="text-xs font-semibold tracking-wider text-brand-800 uppercase">
+          Select program
         </Label>
         <Select
           items={items}
@@ -389,7 +389,7 @@ export function ScanCamera({
           }}
         >
           <SelectTrigger id={id} className="h-11 w-full rounded-xl bg-white px-3.5 text-sm">
-            <SelectValue placeholder="Select program answer key" />
+            <SelectValue placeholder="Choose program answer key" />
           </SelectTrigger>
           <SelectContent>
             {items.map((option) => (
@@ -399,8 +399,9 @@ export function ScanCamera({
             ))}
           </SelectContent>
         </Select>
-        <p className="text-[11px] text-neutral-500">
-          This test ID exists on more than one program. Choose which key to score against.
+        <p className="text-[11px] text-brand-900/80">
+          This test ID is used by {programKeys.length} programs. Pick which program key to use for
+          scoring.
         </p>
       </div>
     );
@@ -776,8 +777,8 @@ export function ScanCamera({
             />
             {testHint}
           </div>
-          {patternField("scan-pattern-desktop")}
           {programKeyField("scan-program-key-desktop")}
+          {patternField("scan-pattern-desktop")}
           {schoolKeyField("scan-school-key-desktop")}
           {failedRollPanel()}
         </div>
@@ -789,10 +790,10 @@ export function ScanCamera({
             toast.error(
               checked && !checked.ok
                 ? checked.message
-                : !patternReady
-                  ? `Choose the exam pattern (${patternHint}).`
-                  : showProgramKeyPicker && programKeyPick == null
-                    ? "Select which program answer key to use."
+                : showProgramKeyPicker && programKeyPick == null
+                  ? "Select which program answer key to use."
+                  : !patternReady
+                    ? `Choose the exam pattern (${patternHint}).`
                     : showSchoolKeyPicker && schoolKeyPick == null
                       ? "Select Platform key or a school key first."
                       : "Enter a valid test ID first, then upload.",
@@ -848,12 +849,12 @@ export function ScanCamera({
       toast.error(checked.message);
       return;
     }
-    if (!patternReady) {
-      toast.error(`Choose the exam pattern (${patternHint}).`);
-      return;
-    }
     if (showProgramKeyPicker && programKeyPick == null) {
       toast.error("Select which program answer key to use.");
+      return;
+    }
+    if (!patternReady) {
+      toast.error(`Choose the exam pattern (${patternHint}).`);
       return;
     }
     if (showSchoolKeyPicker && schoolKeyPick == null) {
@@ -900,8 +901,8 @@ export function ScanCamera({
           />
           {testHint}
         </div>
-        {patternField("scan-pattern")}
         {programKeyField("scan-program-key")}
+        {patternField("scan-pattern")}
         {schoolKeyField("scan-school-key")}
         {failedRollPanel()}
       </div>
