@@ -173,14 +173,7 @@ export function ClassSheetExports({
               onClick={() => window.location.assign(omrHref("preview"))}
             >
               <FileDown className="size-4" />
-              Evaluated OMRs ({omrCount ?? 0})
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={!omrCount}
-              onClick={() => window.location.assign(omrHref("raw"))}
-            >
-              <FileDown className="size-4" />
-              Original OMRs ({omrCount ?? 0})
+              Evaluated OMRs — one PDF ({omrCount ?? 0})
             </DropdownMenuItem>
           </>
         ) : null}

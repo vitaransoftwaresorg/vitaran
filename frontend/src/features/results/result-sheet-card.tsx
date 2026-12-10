@@ -20,7 +20,7 @@ import { studentCount } from "./constants";
 import { formatMarks, type ClassScan } from "@/types/scan";
 import { ClassSheetExports } from "./class-sheet-exports";
 import { matchClassScansToRows } from "./match-class-scan";
-import { OmrCell } from "./omr-files";
+import { ClassOmrDownload, OmrCell } from "./omr-files";
 import { RankCardCell } from "./rank-card-files";
 import {
   columnRole,
@@ -273,6 +273,13 @@ export function ResultSheetCard({
               aria-label="Search students"
             />
           </InputGroup>
+          {files?.path ? (
+            <ClassOmrDownload
+              path={files.path}
+              count={files.scans.length}
+              basePath={files.basePath}
+            />
+          ) : null}
           <ClassSheetExports
             target={files ? cardTarget : null}
             omr={files?.path}

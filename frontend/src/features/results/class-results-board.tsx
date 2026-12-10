@@ -43,7 +43,7 @@ import { AssignWalkInRollButton } from "./assign-walk-in-roll";
 import { ClassSheetExports } from "./class-sheet-exports";
 import { DeleteStudentResultButton } from "./delete-student-result";
 import { matchClassScansToRows } from "./match-class-scan";
-import { OmrCell } from "./omr-files";
+import { ClassOmrDownload, OmrCell } from "./omr-files";
 import { RankCardCell } from "./rank-card-files";
 import type { DrivePath, DriveSchool } from "./drive-path";
 import { resultProgramFields } from "./school-program";
@@ -719,6 +719,7 @@ export function ClassResultsBoard({
               placeholder="Search students"
               className="w-full min-w-0 flex-1 sm:w-64 sm:flex-none"
             />
+            <ClassOmrDownload path={path} count={scans.length} />
             <ClassSheetExports
               target={savedRolls.size ? cardTarget : null}
               omr={path}

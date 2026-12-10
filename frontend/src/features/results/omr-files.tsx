@@ -356,7 +356,7 @@ export function OmrCell({
   );
 }
 
-/** Whole class as one PDF, rank order, one sheet per page. */
+/** Whole class as one PDF — every evaluated OMR, rank order, one sheet per page. */
 export function ClassOmrDownload({
   path,
   count,
@@ -366,37 +366,36 @@ export function ClassOmrDownload({
   count: number;
   basePath?: string;
 }) {
-  const href = (kind: OmrKind) => {
-    const query = new URLSearchParams({
-      school: path.schoolId,
-      test: String(path.testNumber),
-      class: String(path.classLevel),
-      kind,
-      download: "1",
-    });
-    if (path.program) query.set("program", path.program);
-    return `${basePath}/omr/class?${query}`;
-  };
+  const query = new URLSearchParams({
+    school: path.schoolId,
+    test: String(path.testNumber),
+    class: String(path.classLevel),
+    kind: "preview",
+    download: "1",
+  });
+  if (path.program) query.set("program", path.program);
+  const href = `${basePath}/omr/class?${query}`;
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        disabled={count === 0}
-        render={
-          <Button type="button" variant="outline" size="sm" className="h-9 rounded-lg">
-            <FileDown />
-            OMRs ({count})
-            <ChevronDown className="size-3.5 opacity-60" />
-          </Button>
-        }
-      />
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => window.location.assign(href("preview"))}>
-          Evaluated OMRs (PDF)
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => window.location.assign(href("raw"))}>
-          Original OMRs (PDF)
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-9 shrink-0 rounded-lg"
+      disabled={count === 0}
+      title={
+        count === 0
+          ? "No OMR sheets saved for this class yet"
+          : `Download all ${count} evaluated OMRs in one PDF`
+      }
+      onClick={() => window.location.assign(href)}
+    >
+      <FileDown className="size-4" />
+      <span className="hidden sm:inline">Download OMR PDF</span>
+      <span className="sm:hidden">OMR PDF</span>
+      {count > 0 ? (
+        <span className="tabular-nums text-neutral-500">({count})</span>
+      ) : null}
+    </Button>
   );
 }
