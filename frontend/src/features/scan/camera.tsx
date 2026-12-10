@@ -482,22 +482,16 @@ export function ScanCamera({
         ))}
       </div>
     ) : (
-      <p className="text-[11px] font-medium text-emerald-800">
-        {(() => {
-          const programs = [
-            ...new Set(checked.keys.map((key) => key.programName).filter(Boolean)),
-          ];
-          const programLabel =
-            programs.length === 1
-              ? programs[0]
-              : programs.length > 1
-                ? programs.join(", ")
-                : null;
-          return programLabel
-            ? `Test ID found · ${programLabel}. Ready to scan.`
-            : "Test ID found. Ready to scan.";
-        })()}
-      </p>
+      <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs text-emerald-900">
+        {checked.keys.map((key, index) => (
+          <p
+            key={`${key.programCode}:${key.classLevel}:${key.testNumber}:${index}`}
+            className="font-semibold"
+          >
+            {key.programName} · Test {key.testNumber} · Class {key.classLevel}
+          </p>
+        ))}
+      </div>
     )
   ) : (
     <p className="text-[11px] font-medium text-red-700">{checked.message}</p>
