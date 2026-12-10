@@ -63,16 +63,8 @@ export function SiteFooter() {
           </FooterColumn>
         </div>
 
-        <div className="mt-16 flex flex-col gap-4 border-t border-white/10 pt-8 text-xs text-brand-400 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-16 border-t border-white/10 pt-8 text-center text-xs text-brand-400">
           <p>© {year} Vitaran Learning. All rights reserved.</p>
-          <div className="flex gap-6">
-            <Link href="/contact" className="hover:text-white">
-              Terms &amp; Conditions
-            </Link>
-            <Link href="/contact" className="hover:text-white">
-              Privacy
-            </Link>
-          </div>
         </div>
       </div>
     </footer>
