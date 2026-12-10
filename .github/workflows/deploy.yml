@@ -45,21 +45,32 @@ jobs:
             echo "Missing secrets VPS_HOST and/or VPS_USER" >&2
             exit 1
           fi
-          PORT="${PORT:-22}"
+          # Trim whitespace; empty/non-numeric secrets must not break -p.
+          PORT="$(printf '%s' "${PORT:-22}" | tr -d '[:space:]')"
+          case "$PORT" in
+            ''|*[!0-9]*) PORT=22 ;;
+          esac
+
+          # Force IPv4 — some runners prefer broken/unreachable IPv6 paths to the VPS.
+          SSH_OPTS=(
+            -i ~/.ssh/id_ed25519
+            -4
+            -p "$PORT"
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+            -o AddressFamily=inet
+            -o ConnectTimeout=20
+            -o ConnectionAttempts=1
+            -o ServerAliveInterval=15
+          )
 
           # Reachability probe with retries — timeouts are usually VPS firewall / SSH down,
           # not a bad deploy script. GitHub-hosted runners use changing public IPs.
           attempt=1
           max_attempts=5
           while [ "$attempt" -le "$max_attempts" ]; do
-            echo "SSH reachability attempt ${attempt}/${max_attempts} → ${USER}@${HOST}:${PORT}"
-            if ssh -i ~/.ssh/id_ed25519 \
-              -p "$PORT" \
-              -o BatchMode=yes \
-              -o StrictHostKeyChecking=yes \
-              -o ConnectTimeout=20 \
-              -o ConnectionAttempts=1 \
-              -o ServerAliveInterval=15 \
+            echo "SSH reachability attempt ${attempt}/${max_attempts} → ${USER}@${HOST}:${PORT} (IPv4)"
+            if ssh "${SSH_OPTS[@]}" \
               -o ServerAliveCountMax=3 \
               "$USER@$HOST" 'echo ssh-ok'; then
               break
@@ -67,19 +78,14 @@ jobs:
             if [ "$attempt" -eq "$max_attempts" ]; then
               echo "SSH timed out after ${max_attempts} attempts." >&2
               echo "Check: VPS up, sshd listening on ${PORT}, firewall/security group allows GitHub Actions egress." >&2
-              echo "From your laptop: ssh -p ${PORT} ${USER}@${HOST}" >&2
+              echo "From your laptop: ssh -4 -p ${PORT} ${USER}@${HOST}" >&2
               exit 255
             fi
             sleep $((attempt * 15))
             attempt=$((attempt + 1))
           done
 
-          ssh -i ~/.ssh/id_ed25519 \
-            -p "$PORT" \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            -o ConnectTimeout=20 \
-            -o ServerAliveInterval=15 \
+          ssh "${SSH_OPTS[@]}" \
             -o ServerAliveCountMax=6 \
             "$USER@$HOST" \
             'set -euo pipefail
