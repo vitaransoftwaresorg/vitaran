@@ -931,11 +931,11 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-[11px] text-neutral-500">
-                {editing && editing.classLevel <= 5
-                  ? "Classes 1–5: Maths, Sciences, or Maths Sciences."
-                  : "Classes 6–12: Maths, Physics, Chemistry, Biology, or MPCB / PCB / MPC."}
-              </p>
+              {editing && editing.classLevel <= 5 ? (
+                <p className="text-[11px] text-neutral-500">
+                  Classes 1–5: Maths, Sciences, or Maths Sciences.
+                </p>
+              ) : null}
             </Field>
             <Field data-invalid={editErrors.subjects ? true : undefined}>
               <div className="flex items-center justify-between gap-2">
@@ -1134,15 +1134,13 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
               </Select>
               {errors.examPattern ? (
                 <FieldError>{errors.examPattern}</FieldError>
-              ) : (
+              ) : createClassLevel > 0 && createClassLevel <= 5 ? (
                 <p className="text-[11px] text-neutral-500">
-                  {createClassLevel > 0 && createClassLevel <= 5
-                    ? "Classes 1–5: Maths, Sciences, or Maths Sciences."
-                    : createClassLevel > 5
-                      ? "Classes 6–12: Maths, Physics, Chemistry, Biology, or MPCB / PCB / MPC."
-                      : "Pick a class to see exam patterns."}
+                  Classes 1–5: Maths, Sciences, or Maths Sciences.
                 </p>
-              )}
+              ) : createClassLevel <= 0 ? (
+                <p className="text-[11px] text-neutral-500">Pick a class to see exam patterns.</p>
+              ) : null}
             </Field>
 
             {programId ? (
