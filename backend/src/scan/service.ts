@@ -2823,7 +2823,7 @@ export async function getScanPdf(context: ScanContext, id: string, kind: ScanIma
   return {
     data: await omrImageToPdf(await pickImage(row, kind)),
     fileName: downloadFileName(
-      [row.studentName, row.rollNo, kind === "raw" ? "omr" : "evaluated"],
+      [row.rollNo, row.studentName, kind === "raw" ? "omr" : "evaluated"],
       "pdf",
     ),
   };
@@ -2865,12 +2865,12 @@ export async function getClassScansPdf(
   const usedNames = new Set<string>();
   for (const row of rows) {
     let fileName = downloadFileName(
-      [row.studentName, row.rollNo, kind === "raw" ? "omr" : "evaluated"],
+      [row.rollNo, row.studentName, kind === "raw" ? "omr" : "evaluated"],
       "pdf",
     );
     if (usedNames.has(fileName)) {
       fileName = downloadFileName(
-        [row.studentName, row.rollNo, row.id.slice(0, 8), kind === "raw" ? "omr" : "evaluated"],
+        [row.rollNo, row.studentName, row.id.slice(0, 8), kind === "raw" ? "omr" : "evaluated"],
         "pdf",
       );
     }
