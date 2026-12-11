@@ -36,6 +36,13 @@ const readLogo = multer({
 
 export const schoolRouter = Router();
 
+// Logos appear on report cards / portal chrome — readable without an admin session.
+schoolRouter.get(
+  "/:id/logo",
+  validate(schoolIdParamsSchema, "params"),
+  getSchoolLogo,
+);
+
 schoolRouter.use(requireAdmin);
 
 schoolRouter.get("/", validate(listSchoolsQuerySchema, "query"), listSchools);
@@ -68,11 +75,6 @@ schoolRouter.put(
   validate(schoolIdParamsSchema, "params"),
   readLogo,
   uploadSchoolLogo,
-);
-schoolRouter.get(
-  "/:id/logo",
-  validate(schoolIdParamsSchema, "params"),
-  getSchoolLogo,
 );
 schoolRouter.delete(
   "/:id/logo",

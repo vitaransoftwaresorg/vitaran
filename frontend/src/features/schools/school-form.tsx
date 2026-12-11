@@ -1053,6 +1053,7 @@ function SchoolFormWizard({
               </Select>
               <p className="text-xs text-neutral-500">
                 When not used, report cards, rank cards, and school PDFs omit the Vitaran Learning name and logo.
+                Linked head offices control this switch for their schools.
               </p>
               {error("useVitaranBranding")}
             </Field>

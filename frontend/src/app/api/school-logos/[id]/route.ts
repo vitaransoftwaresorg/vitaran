@@ -19,7 +19,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
     status: 200,
     headers: {
       "Content-Type": response.headers.get("content-type") ?? "image/jpeg",
-      "Cache-Control": "private, max-age=60",
+      "Cache-Control": "private, no-store, max-age=0, must-revalidate",
     },
   });
 }

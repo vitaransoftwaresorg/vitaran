@@ -121,13 +121,14 @@ async function assertSchoolCodeAvailable(code: string, excludeId?: string) {
 async function assertHeadOfficeExists(headOfficeId: string) {
   const office = await prisma.headOffice.findUnique({
     where: { id: headOfficeId },
-    select: { id: true },
+    select: { id: true, useVitaranBranding: true },
   });
   if (!office) {
     throw new AppError(400, "Head office not found", [
       { path: ["headOfficeId"], message: "Select a valid head office" },
     ]);
   }
+  return office;
 }
 
 async function assertTeacherResourceSourceSchool(
@@ -282,7 +283,7 @@ export function toSchoolSessionAccountDto(school: SchoolSessionRow): SchoolAccou
     accountPhone: null,
     headOfficeId: null,
     teacherResourceSourceSchoolId: null,
-    useVitaranBranding: true,
+    useVitaranBranding: school.useVitaranBranding,
     schoolPrograms,
     programCodes: schoolPrograms.map((row) => row.programCode),
     hasLogo: Boolean(school.logoMimeType),
@@ -457,16 +458,20 @@ export async function createSchool({
   const offerings = await offeringsForSchoolType(input.type, programs);
   await assertProgramOfferings(offerings);
   const schoolCode = await assertSchoolCodeAvailable(code);
-  if (headOfficeId) await assertHeadOfficeExists(headOfficeId);
+  const headOffice = headOfficeId ? await assertHeadOfficeExists(headOfficeId) : null;
   if (teacherResourceSourceSchoolId) {
     await assertTeacherResourceSourceSchool(teacherResourceSourceSchoolId, {
       schoolType: input.type,
     });
   }
 
+  // Linked head offices own the branding switch for their schools.
+  const useVitaranBranding = headOffice ? headOffice.useVitaranBranding : input.useVitaranBranding;
+
   const school = toSchoolDto(
     await schoolRepository.createSchool({
       ...input,
+      useVitaranBranding,
       code: schoolCode,
       programs: offerings,
       ...(headOfficeId ? { headOffice: { connect: { id: headOfficeId } } } : {}),
@@ -489,6 +494,7 @@ export async function createSchool({
       loginPhone: school.accountPhone,
       password,
       reason: "created",
+      useVitaranBranding: school.useVitaranBranding,
     });
   }
 
@@ -522,7 +528,9 @@ export async function updateSchool(
 
   const seal = password && (await passwordChanged(id, password));
   const schoolCode = code !== undefined ? await assertSchoolCodeAvailable(code, id) : undefined;
-  if (headOfficeId) await assertHeadOfficeExists(headOfficeId);
+  const nextHeadOfficeId =
+    headOfficeId !== undefined ? headOfficeId : current.headOfficeId;
+  const headOffice = nextHeadOfficeId ? await assertHeadOfficeExists(nextHeadOfficeId) : null;
   if (teacherResourceSourceSchoolId) {
     await assertTeacherResourceSourceSchool(teacherResourceSourceSchoolId, {
       schoolId: id,
@@ -548,6 +556,11 @@ export async function updateSchool(
     ? null
     : teacherResourceSourceSchoolId;
 
+  // Stay aligned with the linked head office's branding toggle.
+  const useVitaranBranding = headOffice
+    ? headOffice.useVitaranBranding
+    : input.useVitaranBranding;
+
   const previousOfferings: OfferingSnapshot[] | null = offerings
     ? current.schoolPrograms.map((row) => ({
         programId: row.programId,
@@ -562,6 +575,7 @@ export async function updateSchool(
 
   const school = await schoolRepository.updateSchool(id, {
     ...input,
+    ...(useVitaranBranding !== undefined ? { useVitaranBranding } : {}),
     ...(schoolCode !== undefined ? { code: schoolCode } : {}),
     ...(offerings ? { programs: offerings } : {}),
     ...(headOfficeId !== undefined
@@ -615,6 +629,7 @@ export async function updateSchool(
       loginPhone: dto.accountPhone,
       password,
       reason: "password-reset",
+      useVitaranBranding: dto.useVitaranBranding,
     });
   }
 
@@ -649,6 +664,7 @@ export async function sendSchoolCredentials(id: string) {
     loginPhone: school.accountPhone,
     password: school.password,
     reason: "resend",
+    useVitaranBranding: school.useVitaranBranding,
   });
   if (!sent) {
     throw new AppError(502, "Could not send the email. Check SMTP settings and try again.");
@@ -673,6 +689,7 @@ export async function resetSchoolPassword(id: string, password: string) {
     loginPhone: current.accountPhone,
     password,
     reason: "password-reset",
+    useVitaranBranding: current.useVitaranBranding,
   });
   if (!sent) {
     throw new AppError(502, "Password was saved but the email could not be sent. Try Send credentials.");

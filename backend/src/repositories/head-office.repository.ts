@@ -68,6 +68,7 @@ const authSelect = {
   passwordEncrypted: true,
   city: true,
   state: true,
+  useVitaranBranding: true,
   _count: { select: { schools: true } },
 } as const;
 

@@ -39,5 +39,6 @@ export function sendPdf(res: Response, { fileName, data }: { fileName: string; d
   res
     .type("application/pdf")
     .set("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(fileName)}`)
+    .set("Cache-Control", "private, no-store, max-age=0, must-revalidate")
     .send(Buffer.from(data));
 }

@@ -94,7 +94,7 @@ export const getSchoolLogo: RequestHandler<IdParams> = async (req, res) => {
   const logo = await schoolService.getSchoolLogo(req.params.id);
   res.setHeader("Content-Type", logo.mimeType);
   res.setHeader("Content-Disposition", `inline; filename="${logo.fileName.replace(/"/g, "")}"`);
-  res.setHeader("Cache-Control", "private, max-age=3600");
+  res.setHeader("Cache-Control", "private, no-store, max-age=0, must-revalidate");
   res.send(logo.data);
 };
 

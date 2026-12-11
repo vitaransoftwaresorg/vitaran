@@ -74,6 +74,7 @@ export const schoolSessionSelect = {
   accountEmail: true,
   passwordHash: true,
   logoMimeType: true,
+  useVitaranBranding: true,
   createdAt: true,
   updatedAt: true,
   schoolPrograms: {

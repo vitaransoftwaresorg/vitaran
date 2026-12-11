@@ -23,11 +23,16 @@ type CardTarget = {
   testId?: string;
 };
 
-export function rankCardHref(target: CardTarget, options: { roll?: string; format: "pdf" | "jpg"; download?: boolean }) {
+export function rankCardHref(
+  target: CardTarget,
+  options: { roll?: string; format: "pdf" | "jpg"; download?: boolean; fresh?: number | string },
+) {
   const query = new URLSearchParams({
     set: target.resultSetId,
     class: String(target.classLevel),
     format: options.format,
+    // Bust browser cache so branding toggles always regenerate cards.
+    v: String(options.fresh ?? Date.now()),
   });
   if (options.roll) query.set("roll", options.roll);
   if (options.download) query.set("download", "1");
@@ -90,9 +95,10 @@ export function RankCardCell({
     return () => mq.removeEventListener("change", sync);
   }, []);
 
+  const [fresh] = useState(() => Date.now());
   if (!target || !roll) return <span className="text-neutral-300">—</span>;
-  const jpgHref = rankCardHref(target, { roll, format: "jpg" });
-  const downloadHref = rankCardHref(target, { roll, format: "pdf", download: true });
+  const jpgHref = rankCardHref(target, { roll, format: "jpg", fresh });
+  const downloadHref = rankCardHref(target, { roll, format: "pdf", download: true, fresh });
   const reportCardName = downloadFileName(
     [
       "Report-Card",
@@ -178,14 +184,19 @@ export function RankCardCell({
   );
 }
 
-export function classResultHref(target: CardTarget, download = false) {
-  const query = new URLSearchParams({ set: target.resultSetId, class: String(target.classLevel) });
+export function classResultHref(target: CardTarget, download = false, fresh = Date.now()) {
+  const query = new URLSearchParams({
+    set: target.resultSetId,
+    class: String(target.classLevel),
+    v: String(fresh),
+  });
   if (download) query.set("download", "1");
   return `${target.basePath ?? RESULTS_PATH}/class-pdf?${query}`;
 }
 
 /** The class result in rank order on A4, for printing and pinning on the notice board. */
 export function ClassResultPdfDownload({ target }: { target: CardTarget | null }) {
+  const [fresh] = useState(() => Date.now());
   if (!target) {
     return (
       <Button type="button" variant="outline" size="sm" className="h-9 rounded-lg" disabled title="Save results first">
@@ -194,6 +205,7 @@ export function ClassResultPdfDownload({ target }: { target: CardTarget | null }
       </Button>
     );
   }
+  const href = classResultHref(target, true, fresh);
   return (
     <div className="flex items-center gap-1">
       <Button
@@ -202,13 +214,13 @@ export function ClassResultPdfDownload({ target }: { target: CardTarget | null }
         className="h-9 rounded-lg"
         title="Class result for the notice board (PDF)"
         nativeButton={false}
-        render={<a href={classResultHref(target, true)} />}
+        render={<a href={href} />}
       >
         <FileText />
         Result PDF
       </Button>
       <SharePdfButton
-        href={classResultHref(target, true)}
+        href={href}
         fileName={downloadFileName(
           [
             "Results",
@@ -229,6 +241,7 @@ export function ClassResultPdfDownload({ target }: { target: CardTarget | null }
 
 /** Whole class as one PDF, one report card per page in rank order. */
 export function ClassRankCardsDownload({ target }: { target: CardTarget | null }) {
+  const [fresh] = useState(() => Date.now());
   if (!target) {
     return (
       <Button type="button" variant="outline" size="sm" className="h-9 rounded-lg" disabled title="Save results first">
@@ -237,8 +250,8 @@ export function ClassRankCardsDownload({ target }: { target: CardTarget | null }
       </Button>
     );
   }
-  const pdfHref = rankCardHref(target, { format: "pdf" });
-  const downloadHref = rankCardHref(target, { format: "pdf", download: true });
+  const pdfHref = rankCardHref(target, { format: "pdf", fresh });
+  const downloadHref = rankCardHref(target, { format: "pdf", download: true, fresh });
   const classReportCardsName = downloadFileName(
     [
       "Report-Cards",

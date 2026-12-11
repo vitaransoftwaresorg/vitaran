@@ -12,6 +12,8 @@ export type HeadOfficeAccount = {
   city: string;
   state: string;
   schoolCount: number;
+  /** When false, portal chrome and linked-school PDFs omit Vitaran Learning branding. */
+  useVitaranBranding: boolean;
 };
 
 export type HeadOfficeLoginResult = {

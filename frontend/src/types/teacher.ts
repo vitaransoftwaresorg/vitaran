@@ -60,6 +60,8 @@ export type TeacherAccount = {
     type: SchoolType;
     schoolPrograms: SchoolProgramOffering[];
     programCodes: string[];
+    useVitaranBranding: boolean;
+    hasLogo: boolean;
   };
 };
 

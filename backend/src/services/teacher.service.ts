@@ -73,6 +73,8 @@ export type TeacherAccountDto = {
     type: SchoolAccountDto["type"];
     schoolPrograms: SchoolProgramDto[];
     programCodes: string[];
+    useVitaranBranding: boolean;
+    hasLogo: boolean;
   };
 };
 
@@ -162,6 +164,8 @@ export function toTeacherAccountDto(teacher: TeacherRecord): TeacherAccountDto {
           ...assignments.map((row) => row.programCode),
         ]),
       ],
+      useVitaranBranding: teacher.school.useVitaranBranding,
+      hasLogo: Boolean(teacher.school.logoMimeType),
     },
   };
 }
@@ -361,6 +365,7 @@ export async function createTeacher(schoolId: string, input: CreateTeacherInput)
     loginPhone: input.phone,
     password: input.password,
     reason: "created",
+    useVitaranBranding: school?.useVitaranBranding ?? teacher.school.useVitaranBranding,
   });
 
   notifyContentChanged({ kind: KIND, schoolId });
@@ -425,6 +430,7 @@ export async function updateTeacher(id: string, input: UpdateTeacherInput, schoo
       loginPhone: detail.phone,
       password: passwordReset,
       reason: "password-reset",
+      useVitaranBranding: existing.school.useVitaranBranding,
     });
   }
 
@@ -452,6 +458,7 @@ export async function sendTeacherCredentials(id: string, schoolId?: string) {
     loginPhone: teacher.phone,
     password: teacher.password,
     reason: "resend",
+    useVitaranBranding: existing.school.useVitaranBranding,
   });
   if (!sent) {
     throw new AppError(502, "Could not send the email. Check SMTP settings and try again.");
@@ -478,6 +485,7 @@ export async function resetTeacherPassword(id: string, password: string, schoolI
     loginPhone: detail.phone,
     password,
     reason: "password-reset",
+    useVitaranBranding: existing.school.useVitaranBranding,
   });
   if (!sent) {
     throw new AppError(502, "Password was saved but the email could not be sent. Try Send credentials.");

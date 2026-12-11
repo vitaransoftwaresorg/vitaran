@@ -242,7 +242,7 @@ const portalAddress = () => portalLoginUrl().replace(/^https?:\/\//, "");
 
 /* ---------- School and teacher portal accounts ---------- */
 
-/** Admin → school, sent as Vitaran Learning. */
+/** Admin → school. White-label schools omit Vitaran Learning name. */
 export async function sendSchoolCredentialsEmail(input: {
   to: string;
   schoolName: string;
@@ -250,24 +250,32 @@ export async function sendSchoolCredentialsEmail(input: {
   loginPhone?: string | null;
   password: string;
   reason: "created" | "password-reset" | "resend";
+  useVitaranBranding?: boolean;
 }) {
+  const branded = input.useVitaranBranding !== false;
+  const brand = branded ? BRAND : input.schoolName;
   const reset = input.reason === "password-reset";
   const subject =
     input.reason === "created"
-      ? `Welcome to Vitaran Learning – School Portal Access for ${input.schoolName}`
+      ? branded
+        ? `Welcome to Vitaran Learning – School Portal Access for ${input.schoolName}`
+        : `Welcome – School Portal Access for ${input.schoolName}`
       : reset
         ? `Password Updated – ${input.schoolName} School Portal`
         : `School Portal Login Details – ${input.schoolName}`;
   const paragraphs =
     input.reason === "created"
       ? [
-          `Welcome to Vitaran Learning. We are pleased to have ${input.schoolName} on board.`,
+          branded
+            ? `Welcome to Vitaran Learning. We are pleased to have ${input.schoolName} on board.`
+            : `Welcome. Your school portal account for ${input.schoolName} is ready.`,
           "Your school portal account has been created. Through the portal you can manage your teachers and students, view answer keys and results, and raise objections on answer keys. Your sign-in details are given below.",
         ]
       : reset
         ? ["The password for your school portal account has been updated. Please use the details below to sign in."]
         : ["As requested, please find the sign-in details for your school portal account below."];
   return sendNotice(input.to, subject, {
+    brand,
     salutation: `Dear ${input.schoolName} Team,`,
     paragraphs,
     detailsTitle: "Sign-in details",
@@ -279,12 +287,19 @@ export async function sendSchoolCredentialsEmail(input: {
     ],
     closing: [
       "Please keep these credentials confidential and share them only with authorised staff.",
-      ...(reset ? ["If you did not request this change, please contact Vitaran Learning immediately."] : []),
+      ...(reset
+        ? [
+            branded
+              ? "If you did not request this change, please contact Vitaran Learning immediately."
+              : "If you did not request this change, please contact your administrator immediately.",
+          ]
+        : []),
     ],
+    footer: branded ? AUTOMATED_FOOTER : `This is an automated notification from ${input.schoolName}.`,
   });
 }
 
-/** Admin → head office portal account. */
+/** Admin → head office portal account. White-label offices omit Vitaran Learning name. */
 export async function sendHeadOfficeCredentialsEmail(input: {
   to: string;
   officeName: string;
@@ -292,24 +307,32 @@ export async function sendHeadOfficeCredentialsEmail(input: {
   loginPhone?: string | null;
   password: string;
   reason: "created" | "password-reset" | "resend";
+  useVitaranBranding?: boolean;
 }) {
+  const branded = input.useVitaranBranding !== false;
+  const brand = branded ? BRAND : input.officeName;
   const reset = input.reason === "password-reset";
   const subject =
     input.reason === "created"
-      ? `Welcome to Vitaran Learning – Head Office Portal for ${input.officeName}`
+      ? branded
+        ? `Welcome to Vitaran Learning – Head Office Portal for ${input.officeName}`
+        : `Welcome – Head Office Portal for ${input.officeName}`
       : reset
         ? `Password Updated – ${input.officeName} Head Office Portal`
         : `Head Office Portal Login Details – ${input.officeName}`;
   const paragraphs =
     input.reason === "created"
       ? [
-          `Welcome to Vitaran Learning. We are pleased to have ${input.officeName} on board.`,
+          branded
+            ? `Welcome to Vitaran Learning. We are pleased to have ${input.officeName} on board.`
+            : `Welcome. Your head office portal account for ${input.officeName} is ready.`,
           "Your head office portal account has been created. Through the portal you can view and manage the schools under your office. Your sign-in details are given below.",
         ]
       : reset
         ? ["The password for your head office portal account has been updated. Please use the details below to sign in."]
         : ["As requested, please find the sign-in details for your head office portal account below."];
   return sendNotice(input.to, subject, {
+    brand,
     salutation: `Dear ${input.officeName} Team,`,
     paragraphs,
     detailsTitle: "Sign-in details",
@@ -321,8 +344,15 @@ export async function sendHeadOfficeCredentialsEmail(input: {
     ],
     closing: [
       "Please keep these credentials confidential and share them only with authorised staff.",
-      ...(reset ? ["If you did not request this change, please contact Vitaran Learning immediately."] : []),
+      ...(reset
+        ? [
+            branded
+              ? "If you did not request this change, please contact Vitaran Learning immediately."
+              : "If you did not request this change, please contact your administrator immediately.",
+          ]
+        : []),
     ],
+    footer: branded ? AUTOMATED_FOOTER : `This is an automated notification from ${input.officeName}.`,
   });
 }
 
@@ -340,8 +370,10 @@ export async function sendTeacherCredentialsEmail(input: {
   loginPhone?: string | null;
   password: string;
   reason: "created" | "password-reset" | "resend";
+  useVitaranBranding?: boolean;
 }) {
   const schoolEmail = input.schoolEmail?.trim() || null;
+  const branded = input.useVitaranBranding !== false;
   const reset = input.reason === "password-reset";
   const subject =
     input.reason === "created"
@@ -352,7 +384,9 @@ export async function sendTeacherCredentialsEmail(input: {
   const paragraphs =
     input.reason === "created"
       ? [
-          `Welcome to the ${input.schoolName} teacher portal, powered by Vitaran Learning.`,
+          branded
+            ? `Welcome to the ${input.schoolName} teacher portal, powered by Vitaran Learning.`
+            : `Welcome to the ${input.schoolName} teacher portal.`,
           "Your teacher account has been created. Through the portal you can view your classes and students, answer keys and results, and raise objections on answer keys. Your sign-in details are given below.",
         ]
       : reset
@@ -374,7 +408,9 @@ export async function sendTeacherCredentialsEmail(input: {
         ["Portal", portalAddress()],
       ],
       closing: ["Please keep these credentials confidential.", "For any help, simply reply to this email to reach the school office."],
-      footer: `Sent by ${input.schoolName} through Vitaran Learning.`,
+      footer: branded
+        ? `Sent by ${input.schoolName} through Vitaran Learning.`
+        : `Sent by ${input.schoolName}.`,
     },
     {
       replyTo: schoolEmail,

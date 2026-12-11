@@ -720,19 +720,32 @@ export function loadTitleFont() {
   return titleFont;
 }
 
-export async function renderRankCard(data: RankCardData, logos: RankCardLogos) {
-  const titleFont = await loadTitleFont();
-  let schoolLogo = false;
+/** Vitaran left + school crest right, or white-label crest alone on the left. */
+async function brandLogoLayers(logos: RankCardLogos) {
   const layers: OverlayOptions[] = [];
-  if (logos.vitaran) layers.push({ input: await logoTile(logos.vitaran, 230, 104), left: 66, top: 68 });
+  let schoolLogo = false;
+  if (logos.vitaran) {
+    layers.push({ input: await logoTile(logos.vitaran, 230, 104), left: 66, top: 68 });
+  }
   if (logos.school) {
     try {
-      layers.push({ input: await logoTile(logos.school, 150, 128), left: W - 216, top: 58 });
+      const left = logos.vitaran ? W - 216 : 66;
+      const top = logos.vitaran ? 58 : 68;
+      const tile = logos.vitaran
+        ? await logoTile(logos.school, 150, 128)
+        : await logoTile(logos.school, 230, 104);
+      layers.push({ input: tile, left, top });
       schoolLogo = true;
     } catch {
       // Unreadable school logo: falls back to the initials badge.
     }
   }
+  return { layers, schoolLogo };
+}
+
+export async function renderRankCard(data: RankCardData, logos: RankCardLogos) {
+  const titleFont = await loadTitleFont();
+  const { layers, schoolLogo } = await brandLogoLayers(logos);
   return sharp(Buffer.from(cardSvg(data, !schoolLogo, titleFont)))
     .composite(layers)
     .jpeg({ quality: 92 })
@@ -1245,17 +1258,7 @@ function buildSubjectReportSvg(data: SubjectReportCardData, schoolBadge: boolean
 
 export async function renderYearReportCard(data: YearReportCardData, logos: RankCardLogos) {
   const titleFont = await loadTitleFont();
-  let schoolLogo = false;
-  const layers: OverlayOptions[] = [];
-  if (logos.vitaran) layers.push({ input: await logoTile(logos.vitaran, 230, 104), left: 66, top: 68 });
-  if (logos.school) {
-    try {
-      layers.push({ input: await logoTile(logos.school, 150, 128), left: W - 216, top: 58 });
-      schoolLogo = true;
-    } catch {
-      // Unreadable school logo: falls back to the initials badge.
-    }
-  }
+  const { layers, schoolLogo } = await brandLogoLayers(logos);
   return sharp(Buffer.from(buildYearReportSvg(data, !schoolLogo, titleFont)))
     .composite(layers)
     .jpeg({ quality: 92 })
@@ -1264,17 +1267,7 @@ export async function renderYearReportCard(data: YearReportCardData, logos: Rank
 
 export async function renderSubjectReportCard(data: SubjectReportCardData, logos: RankCardLogos) {
   const titleFont = await loadTitleFont();
-  let schoolLogo = false;
-  const layers: OverlayOptions[] = [];
-  if (logos.vitaran) layers.push({ input: await logoTile(logos.vitaran, 230, 104), left: 66, top: 68 });
-  if (logos.school) {
-    try {
-      layers.push({ input: await logoTile(logos.school, 150, 128), left: W - 216, top: 58 });
-      schoolLogo = true;
-    } catch {
-      // Unreadable school logo: falls back to the initials badge.
-    }
-  }
+  const { layers, schoolLogo } = await brandLogoLayers(logos);
   return sharp(Buffer.from(buildSubjectReportSvg(data, !schoolLogo, titleFont)))
     .composite(layers)
     .jpeg({ quality: 92 })

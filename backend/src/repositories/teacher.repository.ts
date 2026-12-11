@@ -24,6 +24,8 @@ const teacherInclude = {
       type: true,
       status: true,
       accountEmail: true,
+      logoMimeType: true,
+      useVitaranBranding: true,
       schoolPrograms: {
         orderBy: { program: { name: "asc" as const } },
         select: {

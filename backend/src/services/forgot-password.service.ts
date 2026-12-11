@@ -254,6 +254,7 @@ export async function verifyPasswordResetOtp(email: string, otp: string) {
     loginPhone: teacher.phone,
     password,
     reason: "password-reset",
+    useVitaranBranding: teacher.school.useVitaranBranding,
   });
   if (!sent) {
     throw new AppError(

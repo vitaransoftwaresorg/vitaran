@@ -193,6 +193,7 @@ export async function createHeadOffice(input: CreateHeadOfficeInput) {
       loginPhone: accountPhone,
       password: input.password,
       reason: "created",
+      useVitaranBranding: row.useVitaranBranding,
     });
     notifyContentChanged({ kind: "schools", schoolId: null });
     return toDetailDto(row);
@@ -235,6 +236,7 @@ export async function updateHeadOffice(id: string, input: UpdateHeadOfficeInput)
       loginPhone: accountPhone,
       password: input.password,
       reason: "password-reset",
+      useVitaranBranding: row.useVitaranBranding,
     });
     notifyContentChanged({ kind: "schools", schoolId: null });
     return toDetailDto(row);
@@ -267,6 +269,7 @@ export async function sendHeadOfficeCredentials(id: string) {
     loginPhone: office.accountPhone,
     password: office.password,
     reason: "resend",
+    useVitaranBranding: office.useVitaranBranding,
   });
   if (!sent) {
     throw new AppError(502, "Could not send the email. Check SMTP settings and try again.");
@@ -291,6 +294,7 @@ export async function resetHeadOfficePassword(id: string, password: string) {
     loginPhone: current.accountPhone,
     password,
     reason: "password-reset",
+    useVitaranBranding: current.useVitaranBranding,
   });
   if (!sent) {
     throw new AppError(502, "Password was saved but the email could not be sent. Try Send credentials.");
