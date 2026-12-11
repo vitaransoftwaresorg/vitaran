@@ -8,7 +8,9 @@ import { getSchool } from "@/services/schools";
 
 export default async function AdminNewTeacherPage({
   params,
-}: PageProps<"/admin/schools/[id]/teachers/new">) {
+}: {
+  params: Promise<{ id: string }>;
+}) {
   const { id } = await params;
   const [school, classTeacherSlots, sections] = await Promise.all([
     getSchool(id),

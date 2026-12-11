@@ -3,7 +3,7 @@ import { fetchSchoolResultSheetFile } from "@/services/results";
 
 export async function GET(
   request: Request,
-  { params }: RouteContext<"/school/results/[id]/classes/[classLevel]/file">,
+  { params }: { params: Promise<{ id: string; classLevel: string }> },
 ) {
   const { id, classLevel } = await params;
   return fileResponse(

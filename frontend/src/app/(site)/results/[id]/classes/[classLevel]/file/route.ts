@@ -4,7 +4,7 @@ import { getPublicSettings } from "@/services/settings";
 
 export async function GET(
   request: Request,
-  { params }: RouteContext<"/results/[id]/classes/[classLevel]/file">,
+  { params }: { params: Promise<{ id: string; classLevel: string }> },
 ) {
   const { resultsPublic } = await getPublicSettings();
   if (!resultsPublic) {

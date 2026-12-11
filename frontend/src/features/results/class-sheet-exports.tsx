@@ -163,7 +163,7 @@ export function ClassSheetExports({
               }}
             >
               <FileDown className="size-4" />
-              Scanned OMRs — folder
+              Scanned OMRs
             </DropdownMenuItem>
           </>
         ) : null}
