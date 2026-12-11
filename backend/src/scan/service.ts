@@ -2791,35 +2791,91 @@ export async function getScan(context: ScanContext, id: string) {
   return toDto(row);
 }
 
-/** Every saved OMR of one class in rank order, one sheet per PDF page. */
-export async function getClassScansPdf(
+async function omrImageToPdf(image: Buffer) {
+  const jpeg = await sharp(image).jpeg({ quality: 82 }).toBuffer();
+  const pdf = await PDFDocument.create();
+  const embedded = await pdf.embedJpg(jpeg);
+  const pageWidth = 595;
+  const scale = pageWidth / embedded.width;
+  const page = pdf.addPage([pageWidth, embedded.height * scale]);
+  page.drawImage(embedded, { x: 0, y: 0, width: pageWidth, height: embedded.height * scale });
+  return Buffer.from(await pdf.save());
+}
+
+/** e.g. Br-Oxford-Class-6-A-B-scannedomrs — sections that actually have OMRs. */
+function classOmrFolderName(
+  schoolName: string,
+  classLevel: number,
+  sections: string[],
+) {
+  const secLabel = sections.length > 0 ? sections.join("-") : null;
+  return downloadFileName(
+    [schoolName, `Class-${classLevel}`, secLabel, "scannedomrs"],
+    "zip",
+  ).replace(/\.zip$/i, "");
+}
+
+/** One student's OMR as a single-page PDF (evaluated or original). */
+export async function getScanPdf(context: ScanContext, id: string, kind: ScanImageKind) {
+  const own = contextSchool(context);
+  const [row] = await scanRepository.findScanImages({ id, ...(own ? { schoolId: own.id } : {}) });
+  if (!row) throw new AppError(404, "OMR not found");
+  return {
+    data: await omrImageToPdf(await pickImage(row, kind)),
+    fileName: downloadFileName(
+      [row.studentName, row.rollNo, kind === "raw" ? "omr" : "evaluated"],
+      "pdf",
+    ),
+  };
+}
+
+/**
+ * Class OMR download manifest — one PDF per student (rank order).
+ * Client picks a real folder and writes each PDF (no zip).
+ * Folder: {school}-Class-{n}-{sections-with-OMRs}-scannedomrs
+ */
+export async function listClassScanPdfs(
   context: ScanContext,
   filter: scanRepository.ClassScanFilter,
   kind: ScanImageKind,
 ) {
-  const rows = await scanRepository.findClassScanImages({ ...filter, schoolId: scopedSchoolId(context, filter.schoolId) });
+  const schoolId = scopedSchoolId(context, filter.schoolId);
+  const rows = await scanRepository.findClassScanImages({
+    ...filter,
+    schoolId,
+  });
   if (!rows.length) throw new AppError(404, "No OMR sheets saved for this class yet");
-  const pdf = await PDFDocument.create();
-  const pageWidth = 595;
-  for (const row of rows) {
-    const jpeg = await sharp(await pickImage(row, kind)).jpeg({ quality: 82 }).toBuffer();
-    const embedded = await pdf.embedJpg(jpeg);
-    const scale = pageWidth / embedded.width;
-    const page = pdf.addPage([pageWidth, embedded.height * scale]);
-    page.drawImage(embedded, { x: 0, y: 0, width: pageWidth, height: embedded.height * scale });
-  }
-  return {
-    data: Buffer.from(await pdf.save()),
-    fileName: downloadFileName(
-      [
-        "OMR",
-        filter.program,
-        `Class-${filter.classLevel}`,
-        `Test-${filter.testNumber}`,
-        kind === "raw" ? "sheets" : "evaluated",
-      ],
-      "pdf",
+
+  const school = await schoolRepository.findSchoolById(schoolId);
+  const schoolName = school?.name?.trim() || "School";
+
+  const sections = [
+    ...new Set(
+      rows
+        .map((row) => (row.sectionName || "").trim().toUpperCase())
+        .filter(Boolean),
     ),
+  ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+
+  const usedNames = new Set<string>();
+  const files = rows.map((row) => {
+    let fileName = downloadFileName(
+      [row.studentName, row.rollNo, kind === "raw" ? "omr" : "evaluated"],
+      "pdf",
+    );
+    if (usedNames.has(fileName)) {
+      fileName = downloadFileName(
+        [row.studentName, row.rollNo, row.id.slice(0, 8), kind === "raw" ? "omr" : "evaluated"],
+        "pdf",
+      );
+    }
+    usedNames.add(fileName);
+    return { id: row.id, fileName };
+  });
+
+  return {
+    folderName: classOmrFolderName(schoolName, filter.classLevel, sections),
+    files,
   };
 }
 

@@ -182,14 +182,26 @@ export function fetchScanImage(portal: ScanPortal, id: string, kind: string) {
   return route.fetch(`${route.list}/${encodeURIComponent(id)}/image?kind=${encodeURIComponent(kind)}`);
 }
 
-export function fetchClassScansPdf(portal: ScanPortal, filter: ClassScanFilter, kind: string) {
+export function fetchScanPdf(portal: ScanPortal, id: string, kind: string) {
   const route = client(portal);
-  return route.fetch(`${route.list}/class/pdf?${classQuery(filter, kind)}`);
+  return route.fetch(`${route.list}/${encodeURIComponent(id)}/pdf?kind=${encodeURIComponent(kind)}`);
+}
+
+/** Class OMR folder manifest — one PDF file entry per student (no zip). */
+export type ClassOmrPdfManifest = {
+  folderName: string;
+  files: Array<{ id: string; fileName: string }>;
+};
+
+export function fetchClassOmrPdfManifest(portal: ScanPortal, filter: ClassScanFilter, kind: string) {
+  const route = client(portal);
+  return route.api<ClassOmrPdfManifest>(`${route.list}/class/pdf?${classQuery(filter, kind)}`);
 }
 
 export const fetchAdminScanImage = (id: string, kind: string) => fetchScanImage("admin", id, kind);
-export const fetchAdminClassScansPdf = (filter: ClassScanFilter, kind: string) =>
-  fetchClassScansPdf("admin", filter, kind);
+export const fetchAdminScanPdf = (id: string, kind: string) => fetchScanPdf("admin", id, kind);
+export const fetchAdminClassOmrPdfManifest = (filter: ClassScanFilter, kind: string) =>
+  fetchClassOmrPdfManifest("admin", filter, kind);
 
 export async function listScansOrEmpty(portal: ScanPortal) {
   try {
