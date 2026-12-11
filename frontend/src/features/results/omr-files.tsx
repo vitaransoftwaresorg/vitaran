@@ -3,14 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Download, Eye, FileDown, Loader2, X } from "lucide-react";
+import { toast } from "sonner";
 import { ImageZoomPane } from "@/components/shared/image-zoom-pane";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { getOmScanAction } from "@/features/scan/actions";
 import { keyHasMcq, ReadVsKeyTable } from "@/features/scan/read-vs-key-table";
 import { cn } from "@/lib/utils";
@@ -356,25 +351,118 @@ export function OmrCell({
   );
 }
 
-/** Whole class as one PDF — every evaluated OMR, rank order, one sheet per page. */
+type ClassOmrPath = {
+  schoolId: string;
+  testNumber: number;
+  classLevel: number;
+  program?: string;
+};
+
+type ClassOmrManifest = {
+  folderName: string;
+  files: Array<{ id: string; fileName: string }>;
+};
+
+function classOmrManifestHref(path: ClassOmrPath, kind: OmrKind, basePath: string) {
+  const query = new URLSearchParams({
+    school: path.schoolId,
+    test: String(path.testNumber),
+    class: String(path.classLevel),
+    kind,
+  });
+  if (path.program) query.set("program", path.program);
+  return `${basePath}/omr/class?${query}`;
+}
+
+function omrPdfHref(scanId: string, kind: OmrKind, basePath: string) {
+  return `${basePath}/omr/${encodeURIComponent(scanId)}/pdf?kind=${kind}&download=1`;
+}
+
+async function writeOmrPdfsToDirectory(
+  dir: FileSystemDirectoryHandle,
+  folderName: string,
+  files: ClassOmrManifest["files"],
+  kind: OmrKind,
+  basePath: string,
+) {
+  const folder = await dir.getDirectoryHandle(folderName, { create: true });
+  let done = 0;
+  for (const file of files) {
+    const response = await fetch(omrPdfHref(file.id, kind, basePath));
+    if (!response.ok) {
+      throw new Error(`Could not download ${file.fileName}`);
+    }
+    const data = await response.arrayBuffer();
+    const handle = await folder.getFileHandle(file.fileName, { create: true });
+    const writable = await handle.createWritable();
+    await writable.write(data);
+    await writable.close();
+    done += 1;
+    if (files.length > 3 && done % 5 === 0) {
+      toast.loading("Saving scanned OMRs…", { id: "omr-folder" });
+    }
+  }
+  return folderName;
+}
+
+/**
+ * Save one evaluated OMR PDF per student into a real folder the user picks
+ * (Chrome/Edge File System Access — not a zip).
+ */
+export async function downloadClassOmrFolder(
+  path: ClassOmrPath,
+  options?: { kind?: OmrKind; basePath?: string },
+) {
+  const kind = options?.kind ?? "preview";
+  const basePath = options?.basePath ?? RESULTS_PATH;
+
+  if (typeof window.showDirectoryPicker !== "function") {
+    toast.error("Folder download needs Chrome or Edge — zip downloads are disabled.");
+    return false;
+  }
+
+  let dir: FileSystemDirectoryHandle;
+  try {
+    dir = await window.showDirectoryPicker({ mode: "readwrite" });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") return false;
+    toast.error("Could not open a folder to save into");
+    return false;
+  }
+
+  toast.loading("Preparing scanned OMRs…", { id: "omr-folder" });
+  try {
+    const manifestRes = await fetch(classOmrManifestHref(path, kind, basePath));
+    const body = (await manifestRes.json().catch(() => null)) as
+      | (ClassOmrManifest & { message?: string })
+      | null;
+    if (!manifestRes.ok || !body?.folderName || !Array.isArray(body.files)) {
+      throw new Error(body?.message || "No OMR sheets saved for this class yet");
+    }
+    if (!body.files.length) throw new Error("No OMR sheets saved for this class yet");
+
+    const folderName = await writeOmrPdfsToDirectory(dir, body.folderName, body.files, kind, basePath);
+    toast.success(`Saved scanned OMRs in “${folderName}”`, { id: "omr-folder" });
+    return true;
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : "Could not save OMR folder", {
+      id: "omr-folder",
+    });
+    return false;
+  }
+}
+
+/** Whole class — one evaluated OMR PDF per student into a picked folder (not a zip). */
 export function ClassOmrDownload({
   path,
   count,
   basePath = RESULTS_PATH,
 }: {
-  path: { schoolId: string; testNumber: number; classLevel: number; program?: string };
+  path: ClassOmrPath;
   count: number;
   basePath?: string;
 }) {
-  const query = new URLSearchParams({
-    school: path.schoolId,
-    test: String(path.testNumber),
-    class: String(path.classLevel),
-    kind: "preview",
-    download: "1",
-  });
-  if (path.program) query.set("program", path.program);
-  const href = `${basePath}/omr/class?${query}`;
+  const [busy, setBusy] = useState(false);
 
   return (
     <Button
@@ -382,20 +470,20 @@ export function ClassOmrDownload({
       variant="outline"
       size="sm"
       className="h-9 shrink-0 rounded-lg"
-      disabled={count === 0}
+      disabled={count === 0 || busy}
       title={
         count === 0
           ? "No OMR sheets saved for this class yet"
-          : `Download all ${count} evaluated OMRs in one PDF`
+          : "Save scanned OMRs as PDFs in a folder"
       }
-      onClick={() => window.location.assign(href)}
+      onClick={() => {
+        setBusy(true);
+        void downloadClassOmrFolder(path, { basePath }).finally(() => setBusy(false));
+      }}
     >
-      <FileDown className="size-4" />
+      {busy ? <Loader2 className="size-4 animate-spin" /> : <FileDown className="size-4" />}
       <span className="hidden sm:inline">Download OMR PDF</span>
       <span className="sm:hidden">OMR PDF</span>
-      {count > 0 ? (
-        <span className="tabular-nums text-neutral-500">({count})</span>
-      ) : null}
     </Button>
   );
 }

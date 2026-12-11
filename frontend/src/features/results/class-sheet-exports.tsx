@@ -13,6 +13,7 @@ import {
 import { printPdf } from "@/features/answer-keys/print-pdf";
 import { downloadFileName } from "@/utils/download-file-name";
 import { RESULTS_PATH } from "./constants";
+import { downloadClassOmrFolder } from "./omr-files";
 import { classResultHref, rankCardHref } from "./rank-card-files";
 
 type CardTarget = {
@@ -84,19 +85,6 @@ export function ClassSheetExports({
         "pdf",
       )
     : "report-cards.pdf";
-
-  const omrHref = (kind: "preview" | "raw") => {
-    if (!omr) return "#";
-    const query = new URLSearchParams({
-      school: omr.schoolId,
-      test: String(omr.testNumber),
-      class: String(omr.classLevel),
-      kind,
-      download: "1",
-    });
-    if (omr.program) query.set("program", omr.program);
-    return `${basePath}/omr/class?${query}`;
-  };
 
   return (
     <DropdownMenu>
@@ -170,10 +158,12 @@ export function ClassSheetExports({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               disabled={!omrCount}
-              onClick={() => window.location.assign(omrHref("preview"))}
+              onClick={() => {
+                void downloadClassOmrFolder(omr, { basePath });
+              }}
             >
               <FileDown className="size-4" />
-              Evaluated OMRs — one PDF ({omrCount ?? 0})
+              Scanned OMRs — folder
             </DropdownMenuItem>
           </>
         ) : null}

@@ -141,6 +141,7 @@ export function findScanImages(where: Prisma.OmScanWhereInput) {
       schoolId: true,
       testId: true,
       total: true,
+      sectionName: true,
       image: true,
       rawImage: true,
       previewImage: true,

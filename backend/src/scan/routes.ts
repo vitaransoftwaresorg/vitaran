@@ -312,18 +312,26 @@ function omrRouter(contextOf: (res: Response) => scanService.ScanContext) {
   router.get("/class", async (req, res) => {
     sendSuccess(res, await scanService.listClassScans(contextOf(res), classFilterSchema.parse(req.query)));
   });
+  /** Manifest of per-student PDF names — client writes into a real folder (no zip). */
   router.get("/class/pdf", async (req, res) => {
-    const file = await scanService.getClassScansPdf(
-      contextOf(res),
-      classFilterSchema.parse(req.query),
-      kindSchema.parse(req.query.kind),
+    sendSuccess(
+      res,
+      await scanService.listClassScanPdfs(
+        contextOf(res),
+        classFilterSchema.parse(req.query),
+        kindSchema.parse(req.query.kind),
+      ),
     );
-    sendFile(res, file, "application/pdf");
   });
   router.get("/:id/image", async (req, res) => {
     const id = z.uuid().parse(req.params.id);
     const file = await scanService.getScanImage(contextOf(res), id, kindSchema.parse(req.query.kind));
     sendFile(res, file, "image/jpeg");
+  });
+  router.get("/:id/pdf", async (req, res) => {
+    const id = z.uuid().parse(req.params.id);
+    const file = await scanService.getScanPdf(contextOf(res), id, kindSchema.parse(req.query.kind));
+    sendFile(res, file, "application/pdf");
   });
   router.get("/:id", async (req, res) => {
     const id = z.uuid().parse(req.params.id);
