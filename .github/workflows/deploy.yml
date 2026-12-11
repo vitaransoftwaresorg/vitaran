@@ -32,18 +32,10 @@ jobs:
           max_attempts=60
           while [ "$attempt" -le "$max_attempts" ]; do
             body="$(curl -fsS --max-time 15 "$STATUS_URL" 2>/dev/null || true)"
-            sha="$(printf '%s' "$body" | python3 -c 'import sys,json
-try:
-  print(json.load(sys.stdin).get("sha",""))
-except Exception:
-  print("")' 2>/dev/null || true)"
-            state="$(printf '%s' "$body" | python3 -c 'import sys,json
-try:
-  print(json.load(sys.stdin).get("state",""))
-except Exception:
-  print("")' 2>/dev/null || true)"
+            sha="$(printf '%s' "$body" | jq -r '.sha // empty' 2>/dev/null || true)"
+            state="$(printf '%s' "$body" | jq -r '.state // empty' 2>/dev/null || true)"
 
-            echo "attempt ${attempt}/${max_attempts}: sha=${sha:-unknown} state=${state:-unknown}"
+            echo "attempt ${attempt}/${max_attempts} sha=${sha:-unknown} state=${state:-unknown}"
 
             if [ "$sha" = "$EXPECTED_SHA" ] && [ "$state" = "ready" ]; then
               echo "Deploy confirmed on VPS."
