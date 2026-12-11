@@ -69,6 +69,7 @@ import { getObject, putObject } from "../services/object-storage.js";
 import {
   defaultExamPatternForClassLevel,
   parseExamPattern,
+  scanPatternFitsClass,
   type ExamPattern,
 } from "./exam-pattern.js";
 import {
@@ -491,10 +492,10 @@ async function assertScanPatternMatchesClass(
   scanPattern: ExamPattern,
 ) {
   const classPattern = await resolveClassExamPattern(schoolId, classLevel, sectionId);
-  if (classPattern === scanPattern) return;
+  if (scanPatternFitsClass(scanPattern, classPattern)) return;
   throw new AppError(
     422,
-    `Exam pattern ${scanPattern} does not match this student's class pattern ${classPattern}. Scan with ${classPattern}, or update the class exam pattern.`,
+    `Exam pattern ${scanPattern} does not fit this student's class pattern ${classPattern}. Scan with ${classPattern} (or a subject it includes), or update the class exam pattern.`,
   );
 }
 

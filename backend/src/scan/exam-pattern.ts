@@ -16,25 +16,25 @@ export type ExamPattern = (typeof EXAM_PATTERNS)[number];
 
 /** Classes 1–5 (primary / Olympiad). */
 export const PRIMARY_EXAM_PATTERNS = ["MATH", "SCI", "MS"] as const satisfies readonly ExamPattern[];
-/** Classes 6–12 — full / three-subject / single-subject papers. */
+/** Classes 6–12 — single-subject first, then full / three-subject combos. */
 export const SECONDARY_EXAM_PATTERNS = [
-  "MPCB",
-  "PCB",
-  "MPC",
   "MATH",
   "PHY",
   "CHEM",
   "BIO",
+  "MPCB",
+  "PCB",
+  "MPC",
 ] as const satisfies readonly ExamPattern[];
 
 export const EXAM_PATTERN_LABELS: Record<ExamPattern, string> = {
-  MPCB: "MPCB · Maths, Physics, Chemistry, Biology",
-  PCB: "PCB · Physics, Chemistry, Biology",
-  MPC: "MPC · Maths, Physics, Chemistry",
   MATH: "Maths",
   PHY: "Physics",
   CHEM: "Chemistry",
   BIO: "Biology",
+  MPCB: "MPCB · Maths, Physics, Chemistry, Biology",
+  PCB: "PCB · Physics, Chemistry, Biology",
+  MPC: "MPC · Maths, Physics, Chemistry",
   SCI: "Sciences",
   MS: "Maths Sciences",
 };
@@ -64,6 +64,16 @@ export function parseExamPattern(value: unknown): ExamPattern | null {
   if (typeof value !== "string") return null;
   const token = value.trim().toUpperCase();
   return (EXAM_PATTERNS as readonly string[]).includes(token) ? (token as ExamPattern) : null;
+}
+
+/**
+ * OMR may use the class pattern or a subset (e.g. PHY when the class is MPCB/PCB).
+ * Rejects patterns that score subjects the class does not take.
+ */
+export function scanPatternFitsClass(scan: ExamPattern, classPattern: ExamPattern): boolean {
+  if (scan === classPattern) return true;
+  const allowed = new Set(EXAM_PATTERN_SUBJECTS[classPattern]);
+  return EXAM_PATTERN_SUBJECTS[scan].every((subject) => allowed.has(subject));
 }
 
 /** Keep only the pattern’s subjects; leave each band’s from/to unchanged. */

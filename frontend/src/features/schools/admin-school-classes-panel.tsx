@@ -26,6 +26,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  EXAM_PATTERN_OPTIONS,
+  examPatternOptionsForClassLevel,
+  isExamPattern,
+} from "@/features/scan/exam-pattern";
+import {
   programDisplayName,
   subjectLabel,
   subjectsForClassLevel,
@@ -57,38 +62,11 @@ const linkBtn =
 
 const EMPTY = "—";
 
-const PRIMARY_EXAM_PATTERN_OPTIONS: Array<{ value: ExamPattern; label: string }> = [
-  { value: "MATH", label: "Maths" },
-  { value: "SCI", label: "Sciences" },
-  { value: "MS", label: "Maths Sciences" },
-];
-
-const SECONDARY_EXAM_PATTERN_OPTIONS: Array<{ value: ExamPattern; label: string }> = [
-  { value: "MPCB", label: "MPCB · Maths, Physics, Chemistry, Biology" },
-  { value: "PCB", label: "PCB · Physics, Chemistry, Biology" },
-  { value: "MPC", label: "MPC · Maths, Physics, Chemistry" },
-  { value: "MATH", label: "Maths" },
-  { value: "PHY", label: "Physics" },
-  { value: "CHEM", label: "Chemistry" },
-  { value: "BIO", label: "Biology" },
-];
-
-const ALL_EXAM_PATTERN_OPTIONS = [
-  ...PRIMARY_EXAM_PATTERN_OPTIONS,
-  ...SECONDARY_EXAM_PATTERN_OPTIONS,
-];
-
-function examPatternOptionsForClassLevel(classLevel: number) {
-  return classLevel <= 5 ? PRIMARY_EXAM_PATTERN_OPTIONS : SECONDARY_EXAM_PATTERN_OPTIONS;
-}
-
 function asExamPattern(
   value: string | undefined | null,
   classLevel?: number,
 ): ExamPattern {
-  const allowed = ALL_EXAM_PATTERN_OPTIONS.some((row) => row.value === value)
-    ? (value as ExamPattern)
-    : null;
+  const allowed = isExamPattern(value ?? "") ? (value as ExamPattern) : null;
   if (allowed) {
     if (classLevel == null) return allowed;
     const forLevel = examPatternOptionsForClassLevel(classLevel);
@@ -98,7 +76,7 @@ function asExamPattern(
 }
 
 function examPatternLabel(value: string) {
-  return ALL_EXAM_PATTERN_OPTIONS.find((row) => row.value === value)?.label ?? value;
+  return EXAM_PATTERN_OPTIONS.find((row) => row.value === value)?.label ?? value;
 }
 
 type ClassRow = {
@@ -492,7 +470,9 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
   );
   const editExamPatternOptions = useMemo(
     () =>
-      editing ? examPatternOptionsForClassLevel(editing.classLevel) : SECONDARY_EXAM_PATTERN_OPTIONS,
+      editing
+        ? examPatternOptionsForClassLevel(editing.classLevel)
+        : examPatternOptionsForClassLevel(6),
     [editing],
   );
   const editExamPatternSelectItems = useMemo(
@@ -937,18 +917,25 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
                   setEditExamPattern(asExamPattern(value, editing.classLevel));
                 }}
               >
-                <SelectTrigger className="h-9 min-w-36">
+                <SelectTrigger className="h-9 w-full">
                   <SelectValue placeholder="Select" />
                 </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false}>
+                <SelectContent
+                  alignItemWithTrigger={false}
+                  className="min-w-(--anchor-width) w-auto max-w-[min(100vw-2rem,28rem)]"
+                >
                   {editExamPatternOptions.map((row) => (
-                    <SelectItem key={row.value} value={row.value}>
+                    <SelectItem key={row.value} value={row.value} className="whitespace-normal">
                       {row.label}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-[11px] text-neutral-500">OMR scores this pattern’s subjects.</p>
+              <p className="text-[11px] text-neutral-500">
+                {editing && editing.classLevel <= 5
+                  ? "Classes 1–5: Maths, Sciences, or Maths Sciences."
+                  : "Classes 6–12: Maths, Physics, Chemistry, Biology, or MPCB / PCB / MPC."}
+              </p>
             </Field>
             <Field data-invalid={editErrors.subjects ? true : undefined}>
               <div className="flex items-center justify-between gap-2">
@@ -1129,14 +1116,17 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
                   setErrors((prev) => ({ ...prev, examPattern: undefined }));
                 }}
               >
-                <SelectTrigger className="h-9 min-w-36">
+                <SelectTrigger className="h-9 w-full">
                   <SelectValue
                     placeholder={createClassLevel ? "Select" : "Pick class first"}
                   />
                 </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false}>
+                <SelectContent
+                  alignItemWithTrigger={false}
+                  className="min-w-(--anchor-width) w-auto max-w-[min(100vw-2rem,28rem)]"
+                >
                   {createExamPatternOptions.map((row) => (
-                    <SelectItem key={row.value} value={row.value}>
+                    <SelectItem key={row.value} value={row.value} className="whitespace-normal">
                       {row.label}
                     </SelectItem>
                   ))}
@@ -1148,7 +1138,9 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
                 <p className="text-[11px] text-neutral-500">
                   {createClassLevel > 0 && createClassLevel <= 5
                     ? "Classes 1–5: Maths, Sciences, or Maths Sciences."
-                    : "OMR scores this pattern’s subjects."}
+                    : createClassLevel > 5
+                      ? "Classes 6–12: Maths, Physics, Chemistry, Biology, or MPCB / PCB / MPC."
+                      : "Pick a class to see exam patterns."}
                 </p>
               )}
             </Field>

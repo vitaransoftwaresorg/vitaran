@@ -241,7 +241,7 @@ export function ScanCamera({
   const patternHint =
     patternClassLevel != null && patternClassLevel <= 5
       ? "Maths, Sciences, or Maths Sciences"
-      : "MPCB, PCB, or MPC";
+      : "Maths, Physics, Chemistry, Biology, or MPCB / PCB / MPC";
 
   useEffect(() => {
     if (!checked?.ok || !examPattern) return;
@@ -350,15 +350,20 @@ export function ScanCamera({
           <SelectTrigger id={id} className="h-11 w-full rounded-xl bg-white px-3.5 text-sm">
             <SelectValue placeholder="Select exam pattern" />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent
+            alignItemWithTrigger={false}
+            className="min-w-(--anchor-width) w-auto max-w-[min(100vw-2rem,28rem)]"
+          >
             {patternOptions.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
+              <SelectItem key={option.value} value={option.value} className="whitespace-normal">
                 {option.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <p className="text-[11px] text-neutral-500">Choose {patternHint}.</p>
+        <p className="text-[11px] text-neutral-500">
+          Choose {patternHint}. Single subjects are listed first.
+        </p>
       </div>
     );
   }
