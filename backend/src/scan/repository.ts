@@ -208,20 +208,29 @@ export function rebindScanRoll(
   });
 }
 
+/**
+ * Find OMR sheets to rebind onto a roster registration after Assign.
+ * Match by testNumber (+ optional program) like delete/list — not exact testId,
+ * which can differ across platform vs school keys for the same test.
+ */
 export function findClassScansForRebind(filter: {
   schoolId: string;
-  testId: string;
+  testNumber: number;
   classLevel: number;
   rollNo: string;
   studentName?: string;
+  program?: string;
 }) {
   const blank = isSharedBlankRoll(filter.rollNo);
   return prisma.omScan.findMany({
     where: {
-      schoolId: filter.schoolId,
-      testId: filter.testId,
-      classLevel: filter.classLevel,
-      rollNo: blank ? "" : filter.rollNo,
+      ...classScanWhere({
+        schoolId: filter.schoolId,
+        testNumber: filter.testNumber,
+        classLevel: filter.classLevel,
+        program: filter.program,
+      }),
+      rollNo: blank ? "" : { equals: filter.rollNo, mode: "insensitive" },
       ...(blank && filter.studentName
         ? { studentName: { equals: filter.studentName, mode: "insensitive" } }
         : {}),

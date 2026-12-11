@@ -7,8 +7,9 @@ import { foldName, foldRoll } from "./result-columns";
  * Rules:
  * - Real registration → exact roll match only (one scan per roll).
  * - Blank / zero / placeholder roll scans never use "" as a shared key.
- * - Blank scans attach by student name, and each scan is used at most once.
- * - If a roster student has a roll but their OMR was blank, name still matches.
+ * - Blank scans attach by student name on walk-in rows only (each scan once).
+ * - After Assign / name absorb, the OMR must be rebound to the roster roll
+ *   so this matcher can attach it — blank sheets are not name-matched onto roster rows.
  */
 export function matchClassScansToRows(
   scans: ClassScan[],

@@ -566,7 +566,7 @@ export function ClassResultsBoard({
     return "";
   })();
 
-  /** Result set that owns this board row (roster program, else primary). */
+  /** Result set that owns this board row (roster program, walk-in OMR program, else primary). */
   const setForRow = useCallback(
     (rowKey: string) => {
       const student = byId.get(rowKey);
@@ -574,9 +574,14 @@ export function ClassResultsBoard({
         const match = setByProgram.get(student.programCode);
         if (match) return match;
       }
+      const scanProgram = scanByRowKey.get(rowKey)?.student.programCode;
+      if (scanProgram) {
+        const match = setByProgram.get(scanProgram);
+        if (match) return match;
+      }
       return resultSet ?? setsAtClass[0] ?? null;
     },
-    [byId, setByProgram, resultSet, setsAtClass],
+    [byId, setByProgram, scanByRowKey, resultSet, setsAtClass],
   );
 
   const testIdForProgram = useCallback(

@@ -1064,13 +1064,25 @@ export async function assignWalkInResult(
     sheet.fileName,
   );
 
-  const scans = await scanRepository.findClassScansForRebind({
+  // Prefer program-scoped lookup; fall back without program if the sheet was
+  // saved under a different key/program path for the same test number.
+  let scans = await scanRepository.findClassScansForRebind({
     schoolId: resultSet.school.id,
-    testId: resultSet.testId,
+    testNumber: resultSet.testNumber,
     classLevel: params.classLevel,
     rollNo: sourceRoll,
     studentName: input.sourceName,
+    program: resultSet.programCode || undefined,
   });
+  if (scans.length === 0 && resultSet.programCode) {
+    scans = await scanRepository.findClassScansForRebind({
+      schoolId: resultSet.school.id,
+      testNumber: resultSet.testNumber,
+      classLevel: params.classLevel,
+      rollNo: sourceRoll,
+      studentName: input.sourceName,
+    });
+  }
   const scan = scans[input.sourceMatchIndex] ?? scans[0];
   if (scan) {
     await scanRepository.rebindScanRoll(scan.id, {

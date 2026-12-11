@@ -2714,9 +2714,39 @@ async function saveScan(context: ScanContext, previewId: string) {
     total: row.score.total,
     maxTotal: row.score.maxTotal,
   });
+  // Name-only / blank-roll sheets: when the class sheet absorbs marks onto a unique
+  // roster name, rebind this OMR onto that registration so the results OMR column shows.
+  let bound = saved;
+  const savedRoll = studentService.normalizeRollNo(row.identity.rollNo);
+  if (!savedRoll || studentService.isSharedBlankRoll(savedRoll)) {
+    const folded = row.identity.studentName.trim().toLowerCase().replace(/\s+/g, " ");
+    if (folded) {
+      const matches = (await studentRepository.listSchoolRoster(row.school.id)).filter(
+        (student) =>
+          student.classLevel === row.identity.classLevel &&
+          student.program.code === row.key.programCode &&
+          student.name.trim().toLowerCase().replace(/\s+/g, " ") === folded,
+      );
+      if (matches.length === 1) {
+        const seat = matches[0]!;
+        const target = await studentRepository.findActiveStudentInSchool(
+          row.school.id,
+          seat.rollNo,
+        );
+        if (target) {
+          await scanRepository.rebindScanRoll(saved.id, {
+            rollNo: target.rollNo,
+            studentId: target.id,
+            studentName: target.name,
+          });
+          bound = { ...saved, rollNo: target.rollNo, studentName: target.name };
+        }
+      }
+    }
+  }
   void removePendingDir(row.diskDir);
   pending.delete(previewId);
-  return { scan: toDto(saved), schoolId: row.school.id };
+  return { scan: toDto(bound), schoolId: row.school.id };
 }
 
 function scopedSchoolId(context: ScanContext, schoolId: string) {
