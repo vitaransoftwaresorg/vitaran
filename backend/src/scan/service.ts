@@ -2830,11 +2830,11 @@ export async function getScanPdf(context: ScanContext, id: string, kind: ScanIma
 }
 
 /**
- * Class OMR download manifest — one PDF per student (rank order).
- * Client picks a real folder and writes each PDF (no zip).
- * Folder: {school}-Class-{n}-{sections-with-OMRs}-scannedomrs
+ * Class OMR download — zip that unpacks to
+ * {school}-Class-{n}-{sections-with-OMRs}-scannedomrs/ (one PDF per student).
+ * Works on every browser/device (no File System Access API).
  */
-export async function listClassScanPdfs(
+export async function getClassScansPdf(
   context: ScanContext,
   filter: scanRepository.ClassScanFilter,
   kind: ScanImageKind,
@@ -2848,7 +2848,6 @@ export async function listClassScanPdfs(
 
   const school = await schoolRepository.findSchoolById(schoolId);
   const schoolName = school?.name?.trim() || "School";
-
   const sections = [
     ...new Set(
       rows
@@ -2857,8 +2856,14 @@ export async function listClassScanPdfs(
     ),
   ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
+  const folderName = classOmrFolderName(schoolName, filter.classLevel, sections);
+  const JSZip = (await import("jszip")).default;
+  const zip = new JSZip();
+  const folder = zip.folder(folderName);
+  if (!folder) throw new AppError(500, "Could not build OMR download");
+
   const usedNames = new Set<string>();
-  const files = rows.map((row) => {
+  for (const row of rows) {
     let fileName = downloadFileName(
       [row.studentName, row.rollNo, kind === "raw" ? "omr" : "evaluated"],
       "pdf",
@@ -2870,12 +2875,12 @@ export async function listClassScanPdfs(
       );
     }
     usedNames.add(fileName);
-    return { id: row.id, fileName };
-  });
+    folder.file(fileName, await omrImageToPdf(await pickImage(row, kind)));
+  }
 
   return {
-    folderName: classOmrFolderName(schoolName, filter.classLevel, sections),
-    files,
+    data: Buffer.from(await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" })),
+    fileName: `${folderName}.zip`,
   };
 }
 
