@@ -378,8 +378,31 @@ function omrPdfHref(scanId: string, kind: OmrKind, basePath: string) {
   return `${basePath}/omr/${encodeURIComponent(scanId)}/pdf?kind=${kind}&download=1`;
 }
 
+/** File System Access API — not in all TS DOM libs yet. */
+type FsDirectoryHandle = {
+  getDirectoryHandle: (
+    name: string,
+    options?: { create?: boolean },
+  ) => Promise<FsDirectoryHandle>;
+  getFileHandle: (
+    name: string,
+    options?: { create?: boolean },
+  ) => Promise<{
+    createWritable: () => Promise<{
+      write: (data: BufferSource) => Promise<void>;
+      close: () => Promise<void>;
+    }>;
+  }>;
+};
+
+type DirectoryPickerWindow = Window & {
+  showDirectoryPicker?: (options?: {
+    mode?: "read" | "readwrite";
+  }) => Promise<FsDirectoryHandle>;
+};
+
 async function writeOmrPdfsToDirectory(
-  dir: FileSystemDirectoryHandle,
+  dir: FsDirectoryHandle,
   folderName: string,
   files: ClassOmrManifest["files"],
   kind: OmrKind,
@@ -415,15 +438,16 @@ export async function downloadClassOmrFolder(
 ) {
   const kind = options?.kind ?? "preview";
   const basePath = options?.basePath ?? RESULTS_PATH;
+  const win = window as DirectoryPickerWindow;
 
-  if (typeof window.showDirectoryPicker !== "function") {
+  if (typeof win.showDirectoryPicker !== "function") {
     toast.error("Folder download needs Chrome or Edge — zip downloads are disabled.");
     return false;
   }
 
-  let dir: FileSystemDirectoryHandle;
+  let dir: FsDirectoryHandle;
   try {
-    dir = await window.showDirectoryPicker({ mode: "readwrite" });
+    dir = await win.showDirectoryPicker({ mode: "readwrite" });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") return false;
     toast.error("Could not open a folder to save into");
