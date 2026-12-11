@@ -63,7 +63,7 @@ export function ScanBoard({ portal }: { portal: ScanPortal }) {
   // Kept in memory across /review navigations so mobile can scan → save → scan next.
   const [testId, setTestId] = useState(() => getOmScanSetup().testId);
   const [examPattern, setExamPattern] = useState<
-    "" | "MPCB" | "PCB" | "MPC" | "MATH" | "SCI" | "MS"
+    "" | "MPCB" | "PCB" | "MPC" | "MATH" | "PHY" | "CHEM" | "BIO" | "SCI" | "MS"
   >(() => getOmScanSetup().examPattern);
   const restRef = useRef<ScanQueueItem[]>([]);
 

@@ -64,9 +64,13 @@ const PRIMARY_EXAM_PATTERN_OPTIONS: Array<{ value: ExamPattern; label: string }>
 ];
 
 const SECONDARY_EXAM_PATTERN_OPTIONS: Array<{ value: ExamPattern; label: string }> = [
-  { value: "MPCB", label: "MPCB" },
-  { value: "PCB", label: "PCB" },
-  { value: "MPC", label: "MPC" },
+  { value: "MPCB", label: "MPCB · Maths, Physics, Chemistry, Biology" },
+  { value: "PCB", label: "PCB · Physics, Chemistry, Biology" },
+  { value: "MPC", label: "MPC · Maths, Physics, Chemistry" },
+  { value: "MATH", label: "Maths" },
+  { value: "PHY", label: "Physics" },
+  { value: "CHEM", label: "Chemistry" },
+  { value: "BIO", label: "Biology" },
 ];
 
 const ALL_EXAM_PATTERN_OPTIONS = [

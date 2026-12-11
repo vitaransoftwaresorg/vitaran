@@ -1,19 +1,40 @@
 import type { SubjectRange } from "../utils/answer-key-parse.js";
 
 /** OMR exam pattern — controls which subject bands are scored. */
-export const EXAM_PATTERNS = ["MPCB", "PCB", "MPC", "MATH", "SCI", "MS"] as const;
+export const EXAM_PATTERNS = [
+  "MPCB",
+  "PCB",
+  "MPC",
+  "MATH",
+  "PHY",
+  "CHEM",
+  "BIO",
+  "SCI",
+  "MS",
+] as const;
 export type ExamPattern = (typeof EXAM_PATTERNS)[number];
 
 /** Classes 1–5 (primary / Olympiad). */
 export const PRIMARY_EXAM_PATTERNS = ["MATH", "SCI", "MS"] as const satisfies readonly ExamPattern[];
-/** Classes 6–12. */
-export const SECONDARY_EXAM_PATTERNS = ["MPCB", "PCB", "MPC"] as const satisfies readonly ExamPattern[];
+/** Classes 6–12 — full / three-subject / single-subject papers. */
+export const SECONDARY_EXAM_PATTERNS = [
+  "MPCB",
+  "PCB",
+  "MPC",
+  "MATH",
+  "PHY",
+  "CHEM",
+  "BIO",
+] as const satisfies readonly ExamPattern[];
 
 export const EXAM_PATTERN_LABELS: Record<ExamPattern, string> = {
   MPCB: "MPCB · Maths, Physics, Chemistry, Biology",
   PCB: "PCB · Physics, Chemistry, Biology",
   MPC: "MPC · Maths, Physics, Chemistry",
   MATH: "Maths",
+  PHY: "Physics",
+  CHEM: "Chemistry",
+  BIO: "Biology",
   SCI: "Sciences",
   MS: "Maths Sciences",
 };
@@ -24,6 +45,9 @@ export const EXAM_PATTERN_SUBJECTS: Record<ExamPattern, readonly string[]> = {
   PCB: ["PHYSICS", "CHEMISTRY", "BIOLOGY"],
   MPC: ["MATHEMATICS", "PHYSICS", "CHEMISTRY"],
   MATH: ["MATHEMATICS"],
+  PHY: ["PHYSICS"],
+  CHEM: ["CHEMISTRY"],
+  BIO: ["BIOLOGY"],
   SCI: ["SCIENCE"],
   MS: ["MATHEMATICS", "SCIENCE"],
 };

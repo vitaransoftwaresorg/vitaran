@@ -8,7 +8,16 @@ export type SectionClassTeacher = {
   status: TeacherStatus;
 };
 
-export type ExamPattern = "MPCB" | "PCB" | "MPC" | "MATH" | "SCI" | "MS";
+export type ExamPattern =
+  | "MPCB"
+  | "PCB"
+  | "MPC"
+  | "MATH"
+  | "PHY"
+  | "CHEM"
+  | "BIO"
+  | "SCI"
+  | "MS";
 
 export type SchoolSection = {
   id: string;

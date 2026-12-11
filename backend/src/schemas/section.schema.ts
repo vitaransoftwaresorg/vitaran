@@ -27,7 +27,7 @@ export const examPatternSchema = z
   .string()
   .trim()
   .transform((value) => value.toUpperCase())
-  .pipe(z.enum(["MPCB", "PCB", "MPC", "MATH", "SCI", "MS"]));
+  .pipe(z.enum(["MPCB", "PCB", "MPC", "MATH", "PHY", "CHEM", "BIO", "SCI", "MS"]));
 
 export const createSectionSchema = z
   .object({
@@ -49,7 +49,7 @@ export const createSectionSchema = z
         message:
           data.classLevel <= 5
             ? "Classes 1–5 use Maths, Sciences, or Maths Sciences"
-            : "Classes 6–12 use MPCB, PCB, or MPC",
+            : "Classes 6–12 use MPCB, PCB, MPC, Maths, Physics, Chemistry, or Biology",
       });
     }
   });

@@ -151,7 +151,7 @@ export function subscribeScanBatch(listener: () => void) {
  */
 export type OmScanSetup = {
   testId: string;
-  examPattern: "" | "MPCB" | "PCB" | "MPC" | "MATH" | "SCI" | "MS";
+  examPattern: "" | "MPCB" | "PCB" | "MPC" | "MATH" | "PHY" | "CHEM" | "BIO" | "SCI" | "MS";
   schoolKeyPick: string | null;
   programKeyPick: string | null;
 };

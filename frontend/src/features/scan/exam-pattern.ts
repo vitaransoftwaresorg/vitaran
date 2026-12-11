@@ -1,9 +1,27 @@
 /** OMR exam pattern — which subject bands to score after the test ID. */
-export const EXAM_PATTERNS = ["MPCB", "PCB", "MPC", "MATH", "SCI", "MS"] as const;
+export const EXAM_PATTERNS = [
+  "MPCB",
+  "PCB",
+  "MPC",
+  "MATH",
+  "PHY",
+  "CHEM",
+  "BIO",
+  "SCI",
+  "MS",
+] as const;
 export type ExamPattern = (typeof EXAM_PATTERNS)[number];
 
 const PRIMARY_EXAM_PATTERNS = ["MATH", "SCI", "MS"] as const satisfies readonly ExamPattern[];
-const SECONDARY_EXAM_PATTERNS = ["MPCB", "PCB", "MPC"] as const satisfies readonly ExamPattern[];
+const SECONDARY_EXAM_PATTERNS = [
+  "MPCB",
+  "PCB",
+  "MPC",
+  "MATH",
+  "PHY",
+  "CHEM",
+  "BIO",
+] as const satisfies readonly ExamPattern[];
 
 export const EXAM_PATTERN_OPTIONS: Array<{ value: ExamPattern; label: string }> = [
   { value: "MATH", label: "Maths" },
@@ -12,6 +30,9 @@ export const EXAM_PATTERN_OPTIONS: Array<{ value: ExamPattern; label: string }> 
   { value: "MPCB", label: "MPCB · Maths, Physics, Chemistry, Biology" },
   { value: "PCB", label: "PCB · Physics, Chemistry, Biology" },
   { value: "MPC", label: "MPC · Maths, Physics, Chemistry" },
+  { value: "PHY", label: "Physics" },
+  { value: "CHEM", label: "Chemistry" },
+  { value: "BIO", label: "Biology" },
 ];
 
 export function examPatternsForClassLevel(classLevel: number): readonly ExamPattern[] {
