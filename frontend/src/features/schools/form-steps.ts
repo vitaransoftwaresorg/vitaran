@@ -23,6 +23,7 @@ export const SCHOOL_FORM_STEPS = [
       "board",
       "type",
       "status",
+      "useVitaranBranding",
       "headOfficeId",
       "principalName",
       "studentStrength",

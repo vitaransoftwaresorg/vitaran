@@ -414,12 +414,13 @@ function drawSignature(ctx: Ctx, page: PDFPage, top: number) {
   text(page, "Signature & seal", right - 75, top + 68, { font: ctx.fonts.regular, size: 7.5, color: N_500, align: "center" });
 }
 
-function drawFooters(ctx: Ctx, pages: PDFPage[]) {
+function drawFooters(ctx: Ctx, pages: PDFPage[], branded: boolean) {
   const [W] = ctx.size;
   const date = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  const credit = branded ? `Prepared by Vitaran Learning  |  ${date}` : date;
   pages.forEach((page, index) => {
     hline(page, M, W - M, page.getHeight() - 30, BRAND_200, 0.6);
-    text(page, `Prepared by Vitaran Learning  |  ${date}`, M, page.getHeight() - 18, {
+    text(page, credit, M, page.getHeight() - 18, {
       font: ctx.fonts.regular,
       size: 7.5,
       color: N_500,
@@ -449,7 +450,9 @@ export async function renderClassResultPdf(data: ClassResultPdfData, assets: Cla
       "pdf",
     ).replace(/\.pdf$/i, ""),
   );
-  pdf.setAuthor("Vitaran Learning");
+  const branded = Boolean(assets.vitaran);
+  if (branded) pdf.setAuthor("Vitaran Learning");
+  else pdf.setAuthor(data.schoolName);
   const fonts: Fonts = {
     regular: await pdf.embedFont(StandardFonts.Helvetica),
     bold: await pdf.embedFont(StandardFonts.HelveticaBold),
@@ -490,6 +493,6 @@ export async function renderClassResultPdf(data: ClassResultPdfData, assets: Cla
     y = drawRunningHeader(ctx, page, data);
   }
   drawSignature(ctx, page, y + 18);
-  drawFooters(ctx, pages);
+  drawFooters(ctx, pages, branded);
   return Buffer.from(await pdf.save());
 }

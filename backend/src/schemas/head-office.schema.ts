@@ -42,6 +42,8 @@ const headOfficeFields = {
   state: z.string().trim().min(2, "Enter the state").max(100),
   pincode: pincodeSchema,
   notes: z.string().trim().max(1000).optional().nullable(),
+  /** When false, linked schools omit Vitaran branding on report/rank cards. */
+  useVitaranBranding: z.boolean().default(true),
   schoolIds: z.array(z.string().uuid()).default([]),
 };
 

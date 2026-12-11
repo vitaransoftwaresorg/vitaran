@@ -23,6 +23,10 @@ const officeSchema = z.object({
   state: z.string().trim().min(2, "Enter the state.").max(100),
   pincode: z.string().trim().regex(/^\d{6}$/, "Enter a 6-digit pincode."),
   notes: z.string().trim().max(1000).optional(),
+  useVitaranBranding: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((value) => value === "true"),
   password: z
     .string()
     .min(4, "Enter a password (at least 4 characters).")
@@ -41,6 +45,7 @@ export type HeadOfficeFormValues = {
   state: string;
   pincode: string;
   notes: string;
+  useVitaranBranding: string;
   password: string;
   schoolIds: string[];
 };
@@ -79,6 +84,7 @@ function readValues(formData: FormData): HeadOfficeFormValues {
     state: String(formData.get("state") ?? ""),
     pincode: String(formData.get("pincode") ?? ""),
     notes: String(formData.get("notes") ?? ""),
+    useVitaranBranding: String(formData.get("useVitaranBranding") ?? "true"),
     password: String(formData.get("password") ?? ""),
     schoolIds: formData.getAll("schoolIds").map(String),
   };

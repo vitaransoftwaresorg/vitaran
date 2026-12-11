@@ -485,22 +485,25 @@ function drawStudentProfile(pdf: PDFDocument, fonts: Fonts, logos: EmbeddedLogos
     }
   }
 
-  drawPageFooters(pages, fonts, `Vitaran Learning · Student profile · ${name} (${student.rollNo})`);
+  const footer = logos.vitaran
+    ? `Vitaran Learning · Student profile · ${name} (${student.rollNo})`
+    : `Student profile · ${name} (${student.rollNo})`;
+  drawPageFooters(pages, fonts, footer);
   return pages;
 }
 
-async function createDocument() {
+async function createDocument(author?: string | null) {
   const pdf = await PDFDocument.create();
   const fonts: Fonts = {
     regular: await pdf.embedFont(StandardFonts.Helvetica),
     bold: await pdf.embedFont(StandardFonts.HelveticaBold),
   };
-  pdf.setAuthor("Vitaran Learning");
+  if (author) pdf.setAuthor(author);
   return { pdf, fonts };
 }
 
 export async function renderStudentProfilePdf(data: StudentProfilePdfData, logos: StudentProfilePdfLogos) {
-  const { pdf, fonts } = await createDocument();
+  const { pdf, fonts } = await createDocument(logos.vitaran ? "Vitaran Learning" : data.student.schoolName);
   const [vitaran, school] = await Promise.all([embedLogo(pdf, logos.vitaran), embedLogo(pdf, logos.school)]);
   drawStudentProfile(pdf, fonts, { vitaran, school }, data);
   pdf.setTitle(
@@ -522,15 +525,32 @@ export async function renderStudentProfilePdf(data: StudentProfilePdfData, logos
 /** Several profiles in one file (e.g. a whole class); each student starts on a new page. */
 export async function renderStudentProfilesPdf(
   entries: Array<{ data: StudentProfilePdfData; schoolId: string }>,
-  logos: { vitaran: Buffer | null; schools: Map<string, Buffer | null> },
+  logos: {
+    vitaranBySchool: Map<string, Buffer | null>;
+    schools: Map<string, Buffer | null>;
+  },
   title: string,
 ) {
-  const { pdf, fonts } = await createDocument();
-  const vitaran = await embedLogo(pdf, logos.vitaran);
+  const anyBranded = [...logos.vitaranBySchool.values()].some(Boolean);
+  const { pdf, fonts } = await createDocument(
+    anyBranded ? "Vitaran Learning" : entries[0]?.data.student.schoolName,
+  );
+  const vitaranImages = new Map<string, PDFImage | null>();
+  for (const [schoolId, logo] of logos.vitaranBySchool) {
+    vitaranImages.set(schoolId, await embedLogo(pdf, logo));
+  }
   const crests = new Map<string, PDFImage | null>();
   for (const [schoolId, logo] of logos.schools) crests.set(schoolId, await embedLogo(pdf, logo));
   for (const entry of entries) {
-    drawStudentProfile(pdf, fonts, { vitaran, school: crests.get(entry.schoolId) ?? null }, entry.data);
+    drawStudentProfile(
+      pdf,
+      fonts,
+      {
+        vitaran: vitaranImages.get(entry.schoolId) ?? null,
+        school: crests.get(entry.schoolId) ?? null,
+      },
+      entry.data,
+    );
   }
   pdf.setTitle(title);
   return Buffer.from(await pdf.save());

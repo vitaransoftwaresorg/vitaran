@@ -122,6 +122,11 @@ const schoolFields = z.object({
     if (trimmed === "" || trimmed === "__none__" || trimmed === "__head_office__") return null;
     return trimmed;
   }, z.union([z.uuid("Select a valid school."), z.null()])),
+  /** Form stores "true" / "false"; API expects a boolean. */
+  useVitaranBranding: z
+    .enum(["true", "false"], { error: "Select whether Vitaran branding is used." })
+    .default("true")
+    .transform((value) => value === "true"),
 });
 
 function withCustomProgramRules<T extends z.ZodType>(schema: T) {

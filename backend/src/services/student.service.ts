@@ -725,10 +725,8 @@ export async function getStudentPerformance(id: string, scope: PerformanceScope)
 }
 
 async function studentReportLogos(schoolId: string) {
-  const [logo, vitaran] = await Promise.all([
-    schoolRepository.findSchoolLogo(schoolId),
-    loadVitaranLogo(),
-  ]);
+  const logo = await schoolRepository.findSchoolLogo(schoolId);
+  const vitaran = logo?.useVitaranBranding !== false ? await loadVitaranLogo() : null;
   return {
     vitaran,
     school: logo?.logoData ? await getObject(logo.logoData) : null,
@@ -787,9 +785,10 @@ export async function getStudentRankCardsPdf(
     ],
     "pdf",
   );
+  const branded = await schoolRepository.schoolUsesVitaranBranding(student.schoolId);
   return {
     fileName,
-    data: await rankCardsPdf(images, fileName.replace(/\.pdf$/i, "")),
+    data: await rankCardsPdf(images, fileName.replace(/\.pdf$/i, ""), branded),
   };
 }
 
@@ -920,7 +919,7 @@ export async function getStudentReportCardPdf(
   );
   return {
     fileName,
-    data: await rankCardsPdf([card], fileName.replace(/\.pdf$/i, "")),
+    data: await rankCardsPdf([card], fileName.replace(/\.pdf$/i, ""), Boolean(logos.vitaran)),
   };
 }
 
@@ -941,6 +940,7 @@ export async function getStudentsReportCardsPdf(
 
   const parts: Buffer[] = [];
   let schoolName: string | undefined;
+  let schoolId: string | undefined;
   let scopeLabel = "Students";
   const classes = new Set<string>();
 
@@ -950,6 +950,7 @@ export async function getStudentsReportCardsPdf(
       parts.push(Buffer.from(file.data));
       const student = toStudentAccountDto(await scopedStudent(id, scope));
       schoolName ??= student.school.name;
+      schoolId ??= student.schoolId;
       classes.add(classWithSectionLabel(student.classLevel, student.sectionName));
     } catch (error) {
       if (error instanceof AppError && error.statusCode === 404) continue;
@@ -985,20 +986,21 @@ export async function getStudentsReportCardsPdf(
           ? `Test-${testNumber}-Reports`
           : "Test-Report-Cards";
   const fileName = downloadFileName([prefix, schoolName, scopeLabel], "pdf");
+  const branded = schoolId ? await schoolRepository.schoolUsesVitaranBranding(schoolId) : true;
   return {
     fileName,
-    data: await mergePdfBuffers(parts, fileName.replace(/\.pdf$/i, "")),
+    data: await mergePdfBuffers(parts, fileName.replace(/\.pdf$/i, ""), branded),
   };
 }
 
 /** Printable profile: details, performance trend and every test. */
 export async function getStudentProfilePdf(id: string, scope: PerformanceScope) {
   const student = toStudentAccountDto(await scopedStudent(id, scope));
-  const [results, logo, vitaran] = await Promise.all([
+  const [results, logo] = await Promise.all([
     studentTestResults(student, { publishedOnly: scope.kind !== "admin" }),
     schoolRepository.findSchoolLogo(student.schoolId),
-    loadVitaranLogo(),
   ]);
+  const vitaran = logo?.useVitaranBranding !== false ? await loadVitaranLogo() : null;
   const data = await renderStudentProfilePdf(profilePdfData(student, results), {
     vitaran,
     school: logo?.logoData ? await getObject(logo.logoData) : null,
@@ -1048,12 +1050,18 @@ export async function getStudentProfilesPdf(ids: string[], scope: PerformanceSco
 
   const schoolIds = [...new Set(students.map((student) => student.schoolId))];
   const publishedOnly = scope.kind !== "admin";
-  const [indexes, logos, vitaran] = await Promise.all([
+  const [indexes, logos, vitaranLogo] = await Promise.all([
     Promise.all(schoolIds.map((schoolId) => schoolTestResultsIndex(schoolId, { publishedOnly }))),
     Promise.all(schoolIds.map((schoolId) => schoolRepository.findSchoolLogo(schoolId))),
     loadVitaranLogo(),
   ]);
   const indexBySchool = new Map(schoolIds.map((schoolId, i) => [schoolId, indexes[i]!]));
+  const vitaranBySchool = new Map(
+    schoolIds.map((schoolId, i) => [
+      schoolId,
+      logos[i]?.useVitaranBranding !== false ? vitaranLogo : null,
+    ]),
+  );
 
   const classes = [...new Set(students.map((student) => classWithSectionLabel(student.classLevel, student.sectionName)))];
   const scopeLabel = classes.length === 1 ? classes[0]! : "Students";
@@ -1066,7 +1074,7 @@ export async function getStudentProfilesPdf(ids: string[], scope: PerformanceSco
       ),
     })),
     {
-      vitaran,
+      vitaranBySchool,
       schools: new Map(
         await Promise.all(
           schoolIds.map(async (schoolId, i) => {
@@ -1118,7 +1126,7 @@ export async function getSchoolRosterPdf(schoolId: string, opts?: { classLevel?:
       subtitle,
       students,
     },
-    await loadVitaranLogo(),
+    school.useVitaranBranding !== false ? await loadVitaranLogo() : null,
   );
 
   // All students → SchoolName.pdf ; class → SchoolName-Class-6.pdf

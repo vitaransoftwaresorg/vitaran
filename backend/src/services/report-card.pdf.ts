@@ -1,9 +1,9 @@
 import { PDFDocument } from "pdf-lib";
 
 /** Concatenate several PDF buffers into one file (class packs). */
-export async function mergePdfBuffers(parts: Buffer[], title: string) {
+export async function mergePdfBuffers(parts: Buffer[], title: string, branded = true) {
   const out = await PDFDocument.create();
-  out.setAuthor("Vitaran Learning");
+  if (branded) out.setAuthor("Vitaran Learning");
   out.setTitle(title);
   for (const part of parts) {
     const doc = await PDFDocument.load(part);

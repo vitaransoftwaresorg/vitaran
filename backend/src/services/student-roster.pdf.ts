@@ -127,12 +127,14 @@ function drawRow(
 export async function renderStudentRosterPdf(data: RosterPdfData, vitaranLogo: Buffer | null) {
   const pdf = await PDFDocument.create();
   pdf.setTitle(data.title);
-  pdf.setAuthor("Vitaran Learning");
+  if (vitaranLogo) pdf.setAuthor("Vitaran Learning");
+  else pdf.setAuthor(data.schoolName);
   const fonts: Fonts = {
     regular: await pdf.embedFont(StandardFonts.Helvetica),
     bold: await pdf.embedFont(StandardFonts.HelveticaBold),
   };
   const logo = await embedLogo(pdf, vitaranLogo);
+  const footerLabel = vitaranLogo ? "Prepared by Vitaran Learning" : data.schoolName;
   const classes = groupByClass(sortLikeStudentList(data.students));
 
   const pages: PDFPage[] = [];
@@ -210,7 +212,7 @@ export async function renderStudentRosterPdf(data: RosterPdfData, vitaranLogo: B
       color: N_500,
       align: "center",
     });
-    drawPageFooters(pages, fonts, "Prepared by Vitaran Learning");
+    drawPageFooters(pages, fonts, footerLabel);
     return Buffer.from(await pdf.save());
   }
 
@@ -229,6 +231,6 @@ export async function renderStudentRosterPdf(data: RosterPdfData, vitaranLogo: B
     }
   }
 
-  drawPageFooters(pages, fonts, "Prepared by Vitaran Learning");
+  drawPageFooters(pages, fonts, footerLabel);
   return Buffer.from(await pdf.save());
 }

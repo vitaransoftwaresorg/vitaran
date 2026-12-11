@@ -149,8 +149,23 @@ export function findSchoolById(id: string) {
 export function findSchoolLogo(id: string) {
   return prisma.school.findUnique({
     where: { id },
-    select: { id: true, logoData: true, logoMimeType: true, logoFileName: true },
+    select: {
+      id: true,
+      logoData: true,
+      logoMimeType: true,
+      logoFileName: true,
+      useVitaranBranding: true,
+    },
   });
+}
+
+/** Whether report/rank cards and school PDFs should include Vitaran branding. */
+export async function schoolUsesVitaranBranding(id: string) {
+  const row = await prisma.school.findUnique({
+    where: { id },
+    select: { useVitaranBranding: true },
+  });
+  return row?.useVitaranBranding ?? true;
 }
 
 export async function setSchoolLogo(

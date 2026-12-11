@@ -92,6 +92,8 @@ export type SchoolDto = SchoolSummaryDto & {
   accountPhone: string | null;
   headOfficeId: string | null;
   teacherResourceSourceSchoolId: string | null;
+  /** When false, report/rank cards and school PDFs omit Vitaran Learning branding. */
+  useVitaranBranding: boolean;
   schoolPrograms: SchoolProgramDto[];
   /** Convenience: catalog codes the school is enrolled in. */
   programCodes: string[];
@@ -229,6 +231,7 @@ export function toSchoolDto(school: SchoolWithPrograms): SchoolDto {
     accountPhone: school.accountPhone,
     headOfficeId: school.headOfficeId,
     teacherResourceSourceSchoolId: school.teacherResourceSourceSchoolId,
+    useVitaranBranding: school.useVitaranBranding,
     schoolPrograms,
     programCodes: schoolPrograms.map((row) => row.programCode),
     updatedAt: school.updatedAt.toISOString(),
@@ -279,6 +282,7 @@ export function toSchoolSessionAccountDto(school: SchoolSessionRow): SchoolAccou
     accountPhone: null,
     headOfficeId: null,
     teacherResourceSourceSchoolId: null,
+    useVitaranBranding: true,
     schoolPrograms,
     programCodes: schoolPrograms.map((row) => row.programCode),
     hasLogo: Boolean(school.logoMimeType),

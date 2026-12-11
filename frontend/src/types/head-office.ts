@@ -41,6 +41,8 @@ export type HeadOffice = {
   state: string;
   pincode: string;
   notes: string | null;
+  /** When false, linked schools omit Vitaran branding on report/rank cards. */
+  useVitaranBranding: boolean;
   schools: HeadOfficeSchool[];
   createdAt: string;
   updatedAt: string;
@@ -58,6 +60,8 @@ export type HeadOfficeInput = {
   state: string;
   pincode: string;
   notes?: string | null;
+  /** When false, linked schools omit Vitaran branding on report/rank cards. */
+  useVitaranBranding?: boolean;
   /** Portal login password — required on create and edit. */
   password: string;
   schoolIds: string[];

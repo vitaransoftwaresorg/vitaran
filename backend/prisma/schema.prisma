@@ -80,6 +80,8 @@ model HeadOffice {
   state         String   @db.VarChar(100)
   pincode       String   @db.VarChar(6)
   notes         String?  @db.VarChar(1000)
+  /// When false, linked schools' report/rank cards omit Vitaran Learning branding (synced on save).
+  useVitaranBranding Boolean @default(true) @map("use_vitaran_branding")
   /// Portal login email (defaults to contact email).
   accountEmail      String?  @unique @map("account_email") @db.VarChar(254)
   accountPhone      String?  @map("account_phone") @db.VarChar(20)
@@ -123,6 +125,8 @@ model School {
   logoMimeType      String?      @map("logo_mime_type") @db.VarChar(64)
   logoFileName      String?      @map("logo_file_name") @db.VarChar(255)
   logoData          Bytes?       @map("logo_data")
+  /// When false, report/rank cards and school PDFs omit Vitaran Learning branding.
+  useVitaranBranding Boolean     @default(true) @map("use_vitaran_branding")
   /// Optional head office this school belongs to.
   headOfficeId      String?      @map("head_office_id") @db.Uuid
   headOffice        HeadOffice?  @relation(fields: [headOfficeId], references: [id], onDelete: SetNull)

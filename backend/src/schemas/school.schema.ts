@@ -89,6 +89,8 @@ const schoolFields = {
   notes: optionalText(1000),
   accountEmail: email,
   accountPhone: phone,
+  /** When false, school PDFs omit Vitaran Learning logo and footers. */
+  useVitaranBranding: z.boolean().default(true),
   /** Optional regional / corporate head office. */
   headOfficeId: z.uuid().nullable().optional(),
   /** Optional other customized school whose teacher PDFs this school reuses. */

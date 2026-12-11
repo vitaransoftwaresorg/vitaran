@@ -76,6 +76,8 @@ export type School = SchoolSummary & {
   accountPhone: string | null;
   headOfficeId: string | null;
   teacherResourceSourceSchoolId: string | null;
+  /** When false, report/rank cards and school PDFs omit Vitaran Learning branding. */
+  useVitaranBranding: boolean;
   hasLogo: boolean;
   updatedAt: string;
 };
@@ -106,6 +108,7 @@ export type SchoolInput = Omit<
   | "hasLogo"
   | "headOfficeId"
   | "teacherResourceSourceSchoolId"
+  | "useVitaranBranding"
 > & {
   /** School ID shown as VLS-XXXX (e.g. VLS-0018). */
   code: string;
@@ -118,6 +121,8 @@ export type SchoolInput = Omit<
   headOfficeId?: string | null;
   /** Optional other customized school whose teacher PDFs this school reuses. */
   teacherResourceSourceSchoolId?: string | null;
+  /** When false, report/rank cards and school PDFs omit Vitaran Learning branding. */
+  useVitaranBranding?: boolean;
   password?: string;
 };
 

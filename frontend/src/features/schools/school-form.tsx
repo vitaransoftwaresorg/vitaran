@@ -136,6 +136,10 @@ const HEAD_OFFICE_NONE = "__none__";
 const boardItems = SCHOOL_BOARDS.map((value) => ({ value, label: BOARD_LABELS[value] }));
 const typeItems = SCHOOL_TYPES.map((value) => ({ value, label: TYPE_LABELS[value] }));
 const statusItems = SCHOOL_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value] }));
+const brandingItems = [
+  { value: "true", label: "Used" },
+  { value: "false", label: "Not used" },
+] as const;
 const stateItems = INDIAN_STATES.map((value) => ({ value, label: value }));
 
 function headOfficeSelectItems(offices: HeadOfficeListItem[]) {
@@ -204,6 +208,7 @@ function toFormValues(school?: SchoolDetail): SchoolFormValues {
     return {
       type: "REGULAR",
       status: "ACTIVE",
+      useVitaranBranding: "true",
       offerings: [],
       customClasses: [],
       headOfficeId: HEAD_OFFICE_NONE,
@@ -219,6 +224,7 @@ function toFormValues(school?: SchoolDetail): SchoolFormValues {
     board: school.board,
     type: school.type,
     status: school.status,
+    useVitaranBranding: school.useVitaranBranding === false ? "false" : "true",
     offerings: schoolProgramsToTokens(
       school.schoolPrograms.filter((program) => (program.type ?? "REGULAR") === school.type),
     ),
@@ -1024,6 +1030,31 @@ function SchoolFormWizard({
                 </SelectContent>
               </Select>
               {error("status")}
+            </Field>
+
+            <Field data-invalid={invalid("useVitaranBranding")} className="md:col-span-2 lg:col-span-3">
+              <FieldLabel htmlFor="useVitaranBranding">Vitaran branding *</FieldLabel>
+              <Select
+                name="useVitaranBranding"
+                items={[...brandingItems]}
+                defaultValue={values.useVitaranBranding ?? "true"}
+                onValueChange={saveDraftSoon}
+              >
+                <SelectTrigger id="useVitaranBranding" className="w-full" aria-invalid={invalid("useVitaranBranding")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {brandingItems.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-neutral-500">
+                When not used, report cards, rank cards, and school PDFs omit the Vitaran Learning name and logo.
+              </p>
+              {error("useVitaranBranding")}
             </Field>
 
             <Field data-invalid={invalid("headOfficeId")} className="md:col-span-2 lg:col-span-3">

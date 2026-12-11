@@ -1116,7 +1116,8 @@ export async function getAnswerKeyPdf(id: string, actor: ContentActor) {
     school.schoolPrograms.find((program) => program.programCode === row.programCode)?.programName ??
     (await programRepository.findProgramByCode(row.programCode))?.name ??
     row.programCode;
-  const [logo, vitaran] = await Promise.all([schoolRepository.findSchoolLogo(school.id), loadVitaranLogo()]);
+  const logo = await schoolRepository.findSchoolLogo(school.id);
+  const vitaran = logo?.useVitaranBranding !== false ? await loadVitaranLogo() : null;
   const testId = enteredTestId(row.testId);
 
   const data = await renderAnswerKeyPdf(
@@ -1183,10 +1184,10 @@ export async function getAdminAnswerKeyPdf(id: string) {
   const programName =
     (await programRepository.findProgramByCode(row.programCode))?.name ?? row.programCode;
   const schoolName = row.school?.name ?? "Vitaran Learning";
-  const [vitaran, logo] = await Promise.all([
-    loadVitaranLogo(),
-    row.school ? schoolRepository.findSchoolLogo(row.school.id) : Promise.resolve(null),
-  ]);
+  const logo = row.school ? await schoolRepository.findSchoolLogo(row.school.id) : null;
+  // Platform keys keep Vitaran branding; school keys follow the school's setting.
+  const vitaran =
+    !row.school || logo?.useVitaranBranding !== false ? await loadVitaranLogo() : null;
   const testId = enteredTestId(row.testId);
 
   const data = await renderAnswerKeyPdf(

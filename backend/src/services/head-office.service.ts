@@ -55,6 +55,7 @@ function toDetailDto(
     state: row.state,
     pincode: row.pincode,
     notes: row.notes,
+    useVitaranBranding: row.useVitaranBranding,
     schools: row.schools.map((school) => ({
       id: school.id,
       code: school.code,
@@ -179,6 +180,7 @@ export async function createHeadOffice(input: CreateHeadOfficeInput) {
       state: input.state,
       pincode: input.pincode,
       notes: input.notes?.trim() ? input.notes.trim() : null,
+      useVitaranBranding: input.useVitaranBranding,
       accountEmail,
       accountPhone,
       ...(await sealPassword(input.password)),
@@ -220,6 +222,7 @@ export async function updateHeadOffice(id: string, input: UpdateHeadOfficeInput)
       state: input.state,
       pincode: input.pincode,
       notes: input.notes?.trim() ? input.notes.trim() : null,
+      useVitaranBranding: input.useVitaranBranding,
       accountEmail,
       accountPhone,
       ...passwordSeal,

@@ -111,7 +111,7 @@ async function classCards(params: ResultSheetParams, viewer?: Viewer) {
     (resultSet.programCode ? (await programRepository.findProgramByCode(resultSet.programCode))?.name : null) ||
     resultSet.programCode ||
     "";
-  const [omr, logo, vitaran] = await Promise.all([
+  const [omr, logo] = await Promise.all([
     omrCounts(
       {
         schoolId: resultSet.school.id,
@@ -122,8 +122,8 @@ async function classCards(params: ResultSheetParams, viewer?: Viewer) {
       columns,
     ),
     schoolRepository.findSchoolLogo(resultSet.school.id),
-    loadVitaranLogo(),
   ]);
+  const vitaran = logo?.useVitaranBranding !== false ? await loadVitaranLogo() : null;
 
   // Each class has its own answer key, so its saved OMRs name the right test ID; the set's ID
   // (or the "T-<n>" placeholder of manual sets) is only a fallback.
@@ -227,7 +227,7 @@ export async function getRankCards(
   const images: Buffer[] = [];
   for (const card of picked) images.push(await renderRankCard(card, logos));
   return {
-    data: await rankCardsPdf(images, fileName.replace(/\.pdf$/i, "")),
+    data: await rankCardsPdf(images, fileName.replace(/\.pdf$/i, ""), Boolean(logos.vitaran)),
     fileName,
     type: "application/pdf",
   };

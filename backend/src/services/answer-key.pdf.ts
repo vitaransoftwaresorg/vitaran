@@ -229,7 +229,11 @@ export async function renderAnswerKeyPdf(data: AnswerKeyPdfData, logos: AnswerKe
     top += 8;
   }
 
-  drawPageFooters(pages, fonts, "Vitaran Learning · Answer key");
+  drawPageFooters(
+    pages,
+    fonts,
+    logos.vitaran ? "Vitaran Learning · Answer key" : `${data.schoolName} · Answer key`,
+  );
 
   // Title becomes the suggested name in Print → Save as PDF.
   pdf.setTitle(
@@ -238,6 +242,7 @@ export async function renderAnswerKeyPdf(data: AnswerKeyPdfData, logos: AnswerKe
       "pdf",
     ).replace(/\.pdf$/i, ""),
   );
-  pdf.setAuthor("Vitaran Learning");
+  if (logos.vitaran) pdf.setAuthor("Vitaran Learning");
+  else pdf.setAuthor(data.schoolName);
   return Buffer.from(await pdf.save());
 }

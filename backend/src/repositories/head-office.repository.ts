@@ -230,6 +230,7 @@ export type HeadOfficeWriteData = {
   state: string;
   pincode: string;
   notes: string | null;
+  useVitaranBranding: boolean;
   accountEmail?: string | null;
   accountPhone?: string | null;
   passwordHash?: string | null;
@@ -244,7 +245,10 @@ export async function createHeadOffice(data: HeadOfficeWriteData) {
     if (schoolIds.length > 0) {
       await tx.school.updateMany({
         where: { id: { in: schoolIds } },
-        data: { headOfficeId: office.id },
+        data: {
+          headOfficeId: office.id,
+          useVitaranBranding: fields.useVitaranBranding,
+        },
       });
     }
     return tx.headOffice.findUniqueOrThrow({
@@ -266,7 +270,10 @@ export async function updateHeadOffice(id: string, data: HeadOfficeWriteData) {
     if (schoolIds.length > 0) {
       await tx.school.updateMany({
         where: { id: { in: schoolIds } },
-        data: { headOfficeId: id },
+        data: {
+          headOfficeId: id,
+          useVitaranBranding: fields.useVitaranBranding,
+        },
       });
     }
     return tx.headOffice.findUniqueOrThrow({

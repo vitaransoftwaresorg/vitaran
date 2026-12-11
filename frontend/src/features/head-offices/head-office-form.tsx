@@ -60,12 +60,18 @@ const STEP1_FIELDS: Array<keyof HeadOfficeFormValues> = [
   "contactEmail",
   "contactPhone",
   "password",
+  "useVitaranBranding",
   "addressLine",
   "city",
   "state",
   "pincode",
   "notes",
 ];
+
+const brandingItems = [
+  { value: "true", label: "Used" },
+  { value: "false", label: "Not used" },
+] as const;
 
 type HeadOfficeFormProps = {
   office?: HeadOffice;
@@ -87,6 +93,7 @@ function toValues(office?: HeadOffice, nextCode = ""): HeadOfficeFormValues {
     state: office?.state ?? "",
     pincode: office?.pincode ?? "",
     notes: office?.notes ?? "",
+    useVitaranBranding: office?.useVitaranBranding === false ? "false" : "true",
     password: "",
     schoolIds: office?.schools.map((school) => school.id) ?? [],
   };
@@ -165,6 +172,7 @@ export function HeadOfficeForm({ office, nextCode, schools, action }: HeadOffice
   const [stateName, setStateName] = useState(values.state);
   const [pincode, setPincode] = useState(values.pincode);
   const [notes, setNotes] = useState(values.notes);
+  const [useVitaranBranding, setUseVitaranBranding] = useState(values.useVitaranBranding);
   const [password, setPassword] = useState(values.password);
   const [schoolIds, setSchoolIds] = useState(values.schoolIds);
   const [schoolQuery, setSchoolQuery] = useState("");
@@ -471,6 +479,36 @@ export function HeadOfficeForm({ office, nextCode, schools, action }: HeadOffice
           required
         />
         {fieldError("password")}
+      </Field>
+      <Field data-invalid={invalid("useVitaranBranding")} className="md:col-span-2">
+        <FieldLabel htmlFor="useVitaranBranding">Vitaran branding *</FieldLabel>
+        <Select
+          name="useVitaranBranding"
+          items={[...brandingItems]}
+          value={useVitaranBranding}
+          onValueChange={(next) => {
+            if (next == null) return;
+            markDirty();
+            clearFieldError("useVitaranBranding");
+            setUseVitaranBranding(String(next));
+          }}
+        >
+          <SelectTrigger id="useVitaranBranding" className="w-full" aria-invalid={invalid("useVitaranBranding")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {brandingItems.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-neutral-500">
+          When not used, report cards, rank cards, and school PDFs for linked schools omit the Vitaran
+          Learning name and logo.
+        </p>
+        {fieldError("useVitaranBranding")}
       </Field>
       <Field data-invalid={invalid("addressLine")} className="md:col-span-2">
         <FieldLabel htmlFor="addressLine">Address *</FieldLabel>
