@@ -13,7 +13,7 @@ import * as schoolRepository from "../repositories/school.repository.js";
 import * as teacherRepository from "../repositories/teacher.repository.js";
 import * as sectionRepository from "../repositories/section.repository.js";
 import * as studentRepository from "../repositories/student.repository.js";
-import { recordOmrResult } from "../services/result.service.js";
+import { flushOmrPeerRankRefresh, recordOmrResult } from "../services/result.service.js";
 import * as studentService from "../services/student.service.js";
 import { AppError } from "../utils/app-error.js";
 
@@ -2601,15 +2601,23 @@ export const COMMIT_MANY_MAX = 25;
 export async function commitScans(context: ScanContext, previewIds: string[]) {
   const results: Array<{ previewId: string; ok: true; scan: ScanDto } | { previewId: string; ok: false; message: string }> = [];
   const schools = new Set<string>();
+  /** Defer peer-rank refresh to once per test×class×school after the chunk. */
+  const peerFlush = new Map<string, { testNumber: number; classLevel: number; schoolId: string }>();
   for (const previewId of previewIds) {
     try {
-      const { scan, schoolId } = await saveScan(context, previewId);
+      const { scan, schoolId, testNumber, classLevel } = await saveScan(context, previewId, {
+        skipPeerRefresh: true,
+      });
       schools.add(schoolId);
+      peerFlush.set(`${schoolId}:${testNumber}:${classLevel}`, { testNumber, classLevel, schoolId });
       results.push({ previewId, ok: true, scan });
     } catch (error) {
       if (!(error instanceof AppError)) logger.error({ err: error, previewId }, "OMR save failed");
       results.push({ previewId, ok: false, message: error instanceof AppError ? error.message : "Could not save this scan" });
     }
+  }
+  for (const { testNumber, classLevel, schoolId } of peerFlush.values()) {
+    flushOmrPeerRankRefresh(testNumber, classLevel, schoolId);
   }
   for (const schoolId of schools) notifyContentChanged({ kind: "results", schoolId });
   return { results };
@@ -2636,7 +2644,11 @@ async function useCurrentKey(row: Pending) {
   row.key = { ...row.key, ...current };
 }
 
-async function saveScan(context: ScanContext, previewId: string) {
+async function saveScan(
+  context: ScanContext,
+  previewId: string,
+  options?: { skipPeerRefresh?: boolean },
+) {
   const row = getPending(previewId);
   if (!row || row.expires < Date.now()) {
     if (row) void removePendingDir(row.diskDir);
@@ -2702,7 +2714,9 @@ async function saveScan(context: ScanContext, previewId: string) {
     actor: context.kind,
     scannedById: context.kind === "teacher" ? context.teacher.id : null,
   });
-  await recordOmrResult({
+  // OMR row is already stored — retry sheet write so a transient failure does not leave
+  // the preview stuck while marks are missing from subject reports / results.
+  const omrEntry = {
     schoolId: row.school.id,
     programCode: row.key.programCode,
     testId,
@@ -2714,7 +2728,24 @@ async function saveScan(context: ScanContext, previewId: string) {
     subjects: row.score.subjectScores.map(({ subject, total, maxTotal }) => ({ subject, total, maxTotal })),
     total: row.score.total,
     maxTotal: row.score.maxTotal,
-  });
+    skipPeerRefresh: options?.skipPeerRefresh === true,
+  };
+  let sheetError: unknown;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      await recordOmrResult(omrEntry);
+      sheetError = undefined;
+      break;
+    } catch (error) {
+      sheetError = error;
+      logger.warn(
+        { err: error, previewId, attempt, rollNo: row.identity.rollNo },
+        "OMR sheet write failed — retrying",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+    }
+  }
+  if (sheetError) throw sheetError;
   // Name-only / blank-roll sheets: when the class sheet absorbs marks onto a unique
   // roster name, rebind this OMR onto that registration so the results OMR column shows.
   let bound = saved;
@@ -2747,7 +2778,12 @@ async function saveScan(context: ScanContext, previewId: string) {
   }
   void removePendingDir(row.diskDir);
   pending.delete(previewId);
-  return { scan: toDto(bound), schoolId: row.school.id };
+  return {
+    scan: toDto(bound),
+    schoolId: row.school.id,
+    testNumber: row.key.testNumber,
+    classLevel: row.identity.classLevel,
+  };
 }
 
 function scopedSchoolId(context: ScanContext, schoolId: string) {

@@ -9,7 +9,11 @@ import type {
 } from "../schemas/result.schema.js";
 import type { PublishBody } from "../schemas/publish.schema.js";
 import * as resultService from "../services/result.service.js";
-import { getClassResultPdf, getRankCards as getRankCardFiles } from "../services/rank-card.service.js";
+import {
+  getClassResultPdf,
+  getClassResultPdfBySection,
+  getRankCards as getRankCardFiles,
+} from "../services/rank-card.service.js";
 import type { ContentActor } from "../services/content-access.js";
 import type { SchoolAccountDto } from "../services/school.service.js";
 import type { TeacherAccountDto } from "../services/teacher.service.js";
@@ -149,10 +153,32 @@ function rankCardsHandler(viewerOf: (res: Response) => ContentActor | SchoolAcco
 
 function classResultPdfHandler(viewerOf: (res: Response) => ContentActor | SchoolAccountDto | undefined): RequestHandler {
   return async (req, res) => {
-    const file = await getClassResultPdf(sheetParams(req.params), viewerOf(res));
+    const bySection =
+      req.query.bySection === "1" ||
+      req.query.bySection === "true" ||
+      String(req.query.bySection || "").toLowerCase() === "yes";
+    const file = bySection
+      ? await getClassResultPdfBySection(sheetParams(req.params), viewerOf(res))
+      : await getClassResultPdf(sheetParams(req.params), viewerOf(res));
+    // Zip must download (attachment); single PDF can open inline for print preview.
+    const disposition = bySection || file.type === "application/zip" ? "attachment" : "inline";
     res
       .type(file.type)
-      .set("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
+      .set("Content-Disposition", `${disposition}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
+      .set("Cache-Control", "private, no-store")
+      .send(file.data);
+  };
+}
+
+/** Always a folder zip: one PDF per section (school-tN-class-6A-results.pdf, …). */
+function classSectionResultPdfHandler(
+  viewerOf: (res: Response) => ContentActor | SchoolAccountDto | undefined,
+): RequestHandler {
+  return async (req, res) => {
+    const file = await getClassResultPdfBySection(sheetParams(req.params), viewerOf(res));
+    res
+      .type(file.type)
+      .set("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
       .set("Cache-Control", "private, no-store")
       .send(file.data);
   };
@@ -161,6 +187,10 @@ function classResultPdfHandler(viewerOf: (res: Response) => ContentActor | Schoo
 export const getClassResultPdfFile = classResultPdfHandler(() => undefined);
 export const getSchoolClassResultPdf = classResultPdfHandler(signedInSchool);
 export const getTeacherClassResultPdf = classResultPdfHandler(signedInTeacher);
+
+export const getClassSectionResultPdfs = classSectionResultPdfHandler(() => undefined);
+export const getSchoolClassSectionResultPdfs = classSectionResultPdfHandler(signedInSchool);
+export const getTeacherClassSectionResultPdfs = classSectionResultPdfHandler(signedInTeacher);
 
 export const getRankCards = rankCardsHandler(() => undefined);
 export const getSchoolRankCards = rankCardsHandler(signedInSchool);

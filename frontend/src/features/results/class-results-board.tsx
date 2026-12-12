@@ -262,7 +262,7 @@ function byRank(columns: string[], rows: BoardRow[], classLevel: number) {
   );
 }
 
-/** CLASS cell is "10A" / "10" — require the class number, not a prefix (so 1 ≠ 10). */
+/** Class-Sec cell is "10-A" / "10" — require the class number, not a prefix (so 1 ≠ 10). */
 function classCellMatches(text: string, classLevel: number) {
   const match = text.trim().match(/^(\d{1,2})/);
   return match ? Number(match[1]) === classLevel : false;
@@ -762,13 +762,15 @@ export function ClassResultsBoard({
                     >
                       {roles[index] === "roll"
                         ? "Reg No"
-                        : roles[index] === "overallRank"
-                          ? "Overall Rank"
-                          : roles[index] === "classRank"
-                            ? "Class Rank"
-                            : roles[index] === "sectionRank"
-                              ? "Sec Rank"
-                              : label.replace(/\s*\((\d+M?)\)/i, "\n($1)")}
+                        : roles[index] === "class"
+                          ? "Class-Sec"
+                          : roles[index] === "overallRank"
+                            ? "Overall Rank"
+                            : roles[index] === "classRank"
+                              ? "Class Rank"
+                              : roles[index] === "sectionRank"
+                                ? "Sec Rank"
+                                : label.replace(/\s*\((\d+M?)\)/i, "\n($1)")}
                     </TableHead>
                   ))}
                   <TableHead className="w-14 text-center text-xs font-bold uppercase">

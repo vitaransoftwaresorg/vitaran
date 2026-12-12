@@ -149,7 +149,7 @@ export function identityCell(
   const section = displaySectionName(student.sectionName);
   if (role === "roll") return student.rollNo;
   if (role === "name") return student.name;
-  if (role === "class") return `${student.classLevel}${section}`;
+  if (role === "class") return `${student.classLevel}-${section}`;
   if (role === "section") return section;
   return undefined;
 }

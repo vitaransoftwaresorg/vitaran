@@ -497,14 +497,22 @@ async function peerTotalsFor(
 }
 
 /**
- * Rebuild overall/class ranks for every school sheet on this test + class.
- * Runs in the background after Save so the scanned school is not blocked.
+ * Rebuild overall/class ranks for peer school sheets on this test + class.
+ * Never rewrites `excludeSchoolId` — that school already ranked itself on save, and
+ * rewriting it from a stale snapshot during Save all wipes marks (lost update).
  */
-async function refreshPeerRanks(testNumber: number, classLevel: number) {
+async function refreshPeerRanks(
+  testNumber: number,
+  classLevel: number,
+  excludeSchoolId?: string,
+) {
   const sheets = await resultRepository.listSheetsForTestClass(testNumber, classLevel);
-  if (sheets.length <= 1) return;
+  const peersOnly = excludeSchoolId
+    ? sheets.filter((sheet) => sheet.resultSet.schoolId !== excludeSchoolId)
+    : sheets;
+  if (peersOnly.length === 0) return;
   const schools = new Set<string>();
-  for (const sheet of sheets) {
+  for (const sheet of peersOnly) {
     const columns = sheet.columns as string[];
     const rows = sheet.rows.map(({ values }) => values as CellValue[]);
     const peers = await peerTotalsFor(
@@ -541,26 +549,31 @@ async function refreshPeerRanks(testNumber: number, classLevel: number) {
 }
 
 /** Coalesce peer-rank rebuilds so Save all does not stack one Excel wave per sheet. */
-const peerRankRunning = new Set<string>();
-const peerRankRerun = new Set<string>();
+const peerRankRunning = new Map<string, { excludeSchoolId?: string }>();
+const peerRankRerun = new Map<string, { excludeSchoolId?: string }>();
 
 function peerRankJobKey(testNumber: number, classLevel: number) {
   return `${testNumber}:${classLevel}`;
 }
 
-/** Fire-and-forget: current school save returns fast; peer Excels update in the background. */
-function schedulePeerRankRefresh(testNumber: number, classLevel: number) {
+/** Fire-and-forget: update other schools' ranks; never rewrite the school that just saved. */
+function schedulePeerRankRefresh(
+  testNumber: number,
+  classLevel: number,
+  excludeSchoolId?: string,
+) {
   const key = peerRankJobKey(testNumber, classLevel);
   if (peerRankRunning.has(key)) {
-    peerRankRerun.add(key);
+    peerRankRerun.set(key, { excludeSchoolId });
     return;
   }
-  peerRankRunning.add(key);
+  peerRankRunning.set(key, { excludeSchoolId });
   void (async () => {
     try {
       do {
+        const opts = peerRankRerun.get(key) ?? peerRankRunning.get(key);
         peerRankRerun.delete(key);
-        await refreshPeerRanks(testNumber, classLevel);
+        await refreshPeerRanks(testNumber, classLevel, opts?.excludeSchoolId);
       } while (peerRankRerun.has(key));
     } catch (error) {
       logger.error({ err: error, testNumber, classLevel }, "Background peer-rank refresh failed");
@@ -617,8 +630,8 @@ async function writeClassSheet(
     );
     if (synced) resultSet = synced;
     if (!options?.skipPeerRefresh) {
-      // Peer school Excels only need rank updates — do that after this save returns.
-      schedulePeerRankRefresh(meta.testNumber, classLevel);
+      // Peer school Excels only — never rewrite this school (Save all race).
+      schedulePeerRankRefresh(meta.testNumber, classLevel, meta.schoolId);
     }
     notifyContentChanged({ kind: KIND, schoolId: resultSet.school.id, adminOnly: !resultSet.published });
     return resultSet;
@@ -757,10 +770,33 @@ export type OmrResultEntry = {
   subjects: Array<{ subject: string; total: number; maxTotal: number }>;
   total: number;
   maxTotal: number;
+  /** Save-all: skip per-sheet peer refresh; caller schedules once at the end. */
+  skipPeerRefresh?: boolean;
 };
+
+/** Serialize OMR → sheet writes per class so Save all / peer refresh cannot lose marks. */
+const omrSheetLocks = new Map<string, Promise<unknown>>();
+
+function withOmrSheetLock<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const previous = omrSheetLocks.get(key) ?? Promise.resolve();
+  const next = previous.then(run, run);
+  omrSheetLocks.set(
+    key,
+    next.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return next;
+}
 
 /** Adds or replaces one student's OMR score in the class sheet of the matching result set. */
 export async function recordOmrResult(entry: OmrResultEntry) {
+  const lockKey = `${entry.schoolId}:${entry.testNumber}:${entry.classLevel}:${entry.programCode}`;
+  return withOmrSheetLock(lockKey, () => recordOmrResultLocked(entry));
+}
+
+async function recordOmrResultLocked(entry: OmrResultEntry) {
   const meta = await resolveMeta({
     schoolId: entry.schoolId,
     program: entry.programCode,
@@ -897,7 +933,19 @@ export async function recordOmrResult(entry: OmrResultEntry) {
     caption,
     columns,
     projected,
+    undefined,
+    undefined,
+    { skipPeerRefresh: entry.skipPeerRefresh === true },
   );
+}
+
+/** Call after a Save-all chunk so other schools' ranks update once, not per sheet. */
+export function flushOmrPeerRankRefresh(
+  testNumber: number,
+  classLevel: number,
+  excludeSchoolId: string,
+) {
+  schedulePeerRankRefresh(testNumber, classLevel, excludeSchoolId);
 }
 
 export async function deleteResultSet(id: string) {

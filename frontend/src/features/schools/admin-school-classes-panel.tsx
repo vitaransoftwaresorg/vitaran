@@ -62,6 +62,16 @@ const linkBtn =
 
 const EMPTY = "—";
 
+/** Section label only — e.g. MAHI not -MAHI or 6-MAHI. */
+function normalizeSectionInput(value: string) {
+  return value
+    .trim()
+    .replace(/^-+/, "")
+    .replace(/^\d{1,2}-+/, "")
+    .trim()
+    .toUpperCase();
+}
+
 function asExamPattern(
   value: string | undefined | null,
   classLevel?: number,
@@ -510,7 +520,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
     }
     setErrors({});
 
-    const sectionName = name.trim() || "A";
+    const sectionName = normalizeSectionInput(name) || "A";
     const programName =
       programsForClass.find((row) => row.programId === programId)?.programName ?? "";
     const pattern = examPattern as ExamPattern;
@@ -672,7 +682,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
     }
     setEditErrors({});
 
-    const sectionName = editName.trim().toUpperCase();
+    const sectionName = normalizeSectionInput(editName) || "A";
     const nextProgramId = editProgramId;
     const nextProgramName =
       programsForEdit.find((row) => row.programId === nextProgramId)?.programName ??
@@ -867,11 +877,15 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
                   value={editName}
                   maxLength={32}
                   className="h-9 uppercase"
+                  placeholder="AVANI"
                   onChange={(e) => {
-                    setEditName(e.currentTarget.value.toUpperCase());
+                    setEditName(normalizeSectionInput(e.currentTarget.value));
                     setEditErrors((prev) => ({ ...prev, name: undefined }));
                   }}
                 />
+                <p className="text-[11px] text-neutral-500">
+                  Name only (e.g. AVANI) — do not type a leading hyphen or class number.
+                </p>
                 {editErrors.name ? <FieldError>{editErrors.name}</FieldError> : null}
               </Field>
             ) : null}
@@ -931,11 +945,12 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
                   ))}
                 </SelectContent>
               </Select>
-              {editing && editing.classLevel <= 5 ? (
-                <p className="text-[11px] text-neutral-500">
-                  Classes 1–5: Maths, Sciences, or Maths Sciences.
-                </p>
-              ) : null}
+              <p className="text-[11px] text-neutral-500">
+                Exam pattern is saved for this section only.
+                {editing && editing.classLevel <= 5
+                  ? " Classes 1–5: Maths, Sciences, or Maths Sciences."
+                  : null}
+              </p>
             </Field>
             <Field data-invalid={editErrors.subjects ? true : undefined}>
               <div className="flex items-center justify-between gap-2">
@@ -988,6 +1003,10 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
                   })}
                 </ul>
               )}
+              <p className="text-[11px] text-neutral-500">
+                Subject ticks apply to every section of Class {editing?.classLevel} for this
+                program (shared access), not only the section you are editing.
+              </p>
               {editErrors.subjects ? <FieldError>{editErrors.subjects}</FieldError> : null}
             </Field>
           </div>
@@ -1069,8 +1088,11 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
                 className="h-9 uppercase"
                 placeholder="A (default)"
                 maxLength={32}
-                onChange={(e) => setName(e.currentTarget.value.toUpperCase())}
+                onChange={(e) => setName(normalizeSectionInput(e.currentTarget.value))}
               />
+              <p className="text-[11px] text-neutral-500">
+                Section name only (AVANI, B, …). Class shows as 6-AVANI on results.
+              </p>
               {errors.name ? <FieldError>{errors.name}</FieldError> : null}
             </Field>
 

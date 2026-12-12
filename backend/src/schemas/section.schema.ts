@@ -1,12 +1,21 @@
 import { z } from "zod";
 import { examPatternsForClassLevel } from "../scan/exam-pattern.js";
 
+/** Trim, drop leading hyphens (people type "-MAHI" after Class-Sec), uppercase. */
+function normalizeSectionName(value: string) {
+  return value
+    .trim()
+    .replace(/^-+/, "")
+    .trim()
+    .toUpperCase();
+}
+
 const optionalSectionName = z
   .string()
   .trim()
   .max(32)
   .transform((value) => {
-    const next = value.toUpperCase();
+    const next = normalizeSectionName(value);
     return next.length === 0 ? null : next;
   })
   .nullable()
@@ -15,9 +24,9 @@ const optionalSectionName = z
 const requiredSectionName = z
   .string()
   .trim()
-  .min(1, "Section name is required")
   .max(32)
-  .transform((value) => value.toUpperCase());
+  .transform(normalizeSectionName)
+  .pipe(z.string().min(1, "Section name is required"));
 
 /** Legacy DB column — not enforced; school seat limit is the only cap. */
 const optionalSeatCount = z.number().int().min(1).max(5000).optional().default(5000);
