@@ -15,6 +15,7 @@ import { downloadFileName } from "@/utils/download-file-name";
 import { RESULTS_PATH } from "./constants";
 import { downloadClassOmrFolder } from "./omr-files";
 import { classResultHref, rankCardHref } from "./rank-card-files";
+import { downloadSectionResultsFolder } from "./section-results-download";
 
 type CardTarget = {
   resultSetId: string;
@@ -54,6 +55,7 @@ export function ClassSheetExports({
   showExcel?: boolean;
 }) {
   const [printing, setPrinting] = useState<"results" | "cards" | null>(null);
+  const [savingSections, setSavingSections] = useState(false);
   const disabled = !target;
   const basePath = target?.basePath ?? RESULTS_PATH;
   const cardsHref = target ? rankCardHref(target, { format: "pdf" }) : "#";
@@ -129,9 +131,25 @@ export function ClassSheetExports({
           )}
           Print result PDF
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={disabled} onClick={() => openDownload(resultHref)}>
+        <DropdownMenuItem
+          disabled={disabled || savingSections}
+          onClick={() => {
+            if (!target || savingSections) return;
+            setSavingSections(true);
+            void downloadSectionResultsFolder(target).finally(() => setSavingSections(false));
+          }}
+          title="Pick a folder — saves schoolname-t5-class-6A-results.pdf and 6B separately"
+        >
+          {savingSections ? <Loader2 className="size-4 animate-spin" /> : <FileDown className="size-4" />}
+          Download section results
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={disabled}
+          onClick={() => openDownload(resultHref)}
+          title="Single PDF with every section together"
+        >
           <FileText className="size-4" />
-          Download result PDF
+          Download full class PDF
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem

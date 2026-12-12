@@ -9,6 +9,9 @@ import {
   getResultSheetFile,
   getClassResultTemplate,
   getClassResultPdfFile,
+  getClassSectionResultPdfs,
+  getSchoolClassSectionResultPdfs,
+  getTeacherClassSectionResultPdfs,
   getSchoolClassResultPdf,
   getTeacherClassResultPdf,
   getRankCards,
@@ -88,6 +91,7 @@ resultRouter.get("/:id/classes/:classLevel", validateSheet, getResultSheet);
 resultRouter.get("/:id/classes/:classLevel/file", validateSheet, getResultSheetFile);
 resultRouter.get("/:id/classes/:classLevel/rank-cards", validateSheet, getRankCards);
 resultRouter.get("/:id/classes/:classLevel/result-pdf", validateSheet, getClassResultPdfFile);
+resultRouter.get("/:id/classes/:classLevel/result-pdf-sections", validateSheet, getClassSectionResultPdfs);
 
 /** Results as seen by a signed-in school: only its own. */
 export const schoolResultRouter = Router();
@@ -101,6 +105,11 @@ schoolResultRouter.get("/:id/classes/:classLevel", validateSheet, getSchoolResul
 schoolResultRouter.get("/:id/classes/:classLevel/file", validateSheet, getSchoolResultSheetFile);
 schoolResultRouter.get("/:id/classes/:classLevel/rank-cards", validateSheet, getSchoolRankCards);
 schoolResultRouter.get("/:id/classes/:classLevel/result-pdf", validateSheet, getSchoolClassResultPdf);
+schoolResultRouter.get(
+  "/:id/classes/:classLevel/result-pdf-sections",
+  validateSheet,
+  getSchoolClassSectionResultPdfs,
+);
 
 /** Results as seen by a signed-in teacher (class-scoped). */
 export const teacherResultRouter = Router();
@@ -114,6 +123,11 @@ teacherResultRouter.get("/:id/classes/:classLevel", validateSheet, getTeacherRes
 teacherResultRouter.get("/:id/classes/:classLevel/file", validateSheet, getTeacherResultSheetFile);
 teacherResultRouter.get("/:id/classes/:classLevel/rank-cards", validateSheet, getTeacherRankCards);
 teacherResultRouter.get("/:id/classes/:classLevel/result-pdf", validateSheet, getTeacherClassResultPdf);
+teacherResultRouter.get(
+  "/:id/classes/:classLevel/result-pdf-sections",
+  validateSheet,
+  getTeacherClassSectionResultPdfs,
+);
 
 /** Public published results (gated by admin resultsPublic setting). */
 export const publicResultRouter = Router();

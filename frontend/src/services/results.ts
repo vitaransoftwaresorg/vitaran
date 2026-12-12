@@ -161,13 +161,22 @@ export function fetchResultSheetFile(id: string, classLevel: number) {
 }
 
 /** The whole class in rank order as one printable PDF (notice board). */
-export function fetchClassResultPdf(id: string, classLevel: number, portal: "admin" | "school" | "teacher" = "admin") {
+export function fetchClassResultPdf(
+  id: string,
+  classLevel: number,
+  portal: "admin" | "school" | "teacher" = "admin",
+  options?: { bySection?: boolean },
+) {
   const [base, fetcher] =
     portal === "school"
       ? [SCHOOL_BASE, schoolFetch]
       : portal === "teacher"
         ? [TEACHER_BASE, teacherFetch]
         : [BASE, adminFetch];
+  // Dedicated path for section folder zip — do not rely on ?bySection alone.
+  if (options?.bySection) {
+    return fetcher(`${sheetPath(base, id, classLevel)}/result-pdf-sections`);
+  }
   return fetcher(`${sheetPath(base, id, classLevel)}/result-pdf`);
 }
 

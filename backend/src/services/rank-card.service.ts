@@ -233,6 +233,17 @@ export async function getRankCards(
   };
 }
 
+/** Section letter/name from a class cell like "6A" / "A" / "6-A". */
+function sectionKeyFromClassLabel(classLabel: string, classLevel: number) {
+  const raw = classLabel.trim().toUpperCase().replace(/\s+/g, "");
+  if (!raw) return "A";
+  const dashed = raw.match(new RegExp(`^${classLevel}[-–]?([A-Z0-9]+)$`));
+  if (dashed?.[1]) return dashed[1];
+  if (/^[A-Z]+$/.test(raw)) return raw;
+  const trailing = raw.match(/([A-Z]+)$/);
+  return trailing?.[1] || raw;
+}
+
 /** The class result in rank order as one printable PDF, for the school notice board. */
 export async function getClassResultPdf(params: ResultSheetParams, viewer?: Viewer) {
   const [{ cards, logos, resultSet, paperSubjects, classTotalMax }, titleFont] = await Promise.all([
@@ -280,5 +291,90 @@ export async function getClassResultPdf(params: ResultSheetParams, viewer?: View
       "pdf",
     ),
     type: "application/pdf",
+  };
+}
+
+/**
+ * One PDF per section in a folder zip — e.g.
+ * schoolname-t5-class-6-results/
+ *   schoolname-t5-class-6A-results.pdf
+ *   schoolname-t5-class-6B-results.pdf
+ * Ranks inside each file use section rank.
+ */
+export async function getClassResultPdfBySection(params: ResultSheetParams, viewer?: Viewer) {
+  const [{ cards, logos, resultSet, paperSubjects, classTotalMax }, titleFont] = await Promise.all([
+    classCards(params, viewer),
+    loadTitleFont(),
+  ]);
+  const withMarks = cards.filter((card) => card.total != null || card.subjects.some((row) => row.marks != null));
+  if (!withMarks.length) throw new AppError(404, "No results saved for this class yet");
+
+  const bySection = new Map<string, typeof withMarks>();
+  for (const card of withMarks) {
+    const key = sectionKeyFromClassLabel(card.student.classLabel, params.classLevel);
+    const list = bySection.get(key) ?? [];
+    list.push(card);
+    bySection.set(key, list);
+  }
+
+  const sections = [...bySection.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const first = withMarks[0]!;
+  const testTag = `t${resultSet.testNumber}`;
+  const folderName = downloadFileName(
+    [first.schoolName, testTag, `class-${params.classLevel}`, "results"],
+    "zip",
+  ).replace(/\.zip$/i, "");
+
+  const JSZip = (await import("jszip")).default;
+  const zip = new JSZip();
+  const folder = zip.folder(folderName);
+  if (!folder) throw new AppError(500, "Could not build section result download");
+
+  const subjects = paperSubjects.map((subject) => ({ label: subject.label, max: subject.max }));
+  const assets = { vitaran: logos.vitaran, school: logos.school, titleFont };
+
+  for (const section of sections) {
+    const sectionCards = (bySection.get(section) ?? []).slice().sort((a, b) => {
+      const ra = a.sectionRank ?? a.classRank ?? 9999;
+      const rb = b.sectionRank ?? b.classRank ?? 9999;
+      if (ra !== rb) return ra - rb;
+      return (b.total ?? 0) - (a.total ?? 0);
+    });
+    const pdf = await renderClassResultPdf(
+      {
+        schoolName: first.schoolName,
+        programName: first.programName,
+        classLevel: params.classLevel,
+        testNumber: first.testNumber,
+        testId: first.testId,
+        sectionLabel: section,
+        subjects,
+        totalMax: classTotalMax,
+        rows: sectionCards.map((card) => ({
+          rank: card.sectionRank ?? card.classRank,
+          sectionRank: card.sectionRank,
+          rollNo: card.student.rollNo,
+          name: card.student.name,
+          classLabel: card.student.classLabel,
+          marks: card.paperMarks ?? paperSubjects.map(() => null),
+          total: card.total,
+          totalMax: card.totalMax,
+          percentage: card.percentage,
+        })),
+      },
+      assets,
+    );
+    // e.g. Krishnaveni-Talent-School-ACHAMPET-t4-class-6A-results.pdf
+    const fileName = downloadFileName(
+      [first.schoolName, testTag, `class-${params.classLevel}${section}`, "results"],
+      "pdf",
+    );
+    folder.file(fileName, pdf);
+  }
+
+  return {
+    data: Buffer.from(await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" })),
+    fileName: `${folderName}.zip`,
+    type: "application/zip",
   };
 }

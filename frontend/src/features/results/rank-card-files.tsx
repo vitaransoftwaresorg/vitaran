@@ -184,13 +184,19 @@ export function RankCardCell({
   );
 }
 
-export function classResultHref(target: CardTarget, download = false, fresh = Date.now()) {
+export function classResultHref(
+  target: CardTarget,
+  download = false,
+  options?: { bySection?: boolean; fresh?: number | string },
+) {
   const query = new URLSearchParams({
     set: target.resultSetId,
     class: String(target.classLevel),
-    v: String(fresh),
+    // Bust browser cache so branding toggles always regenerate the PDF.
+    v: String(options?.fresh ?? Date.now()),
   });
   if (download) query.set("download", "1");
+  if (options?.bySection) query.set("bySection", "1");
   return `${target.basePath ?? RESULTS_PATH}/class-pdf?${query}`;
 }
 
@@ -205,7 +211,7 @@ export function ClassResultPdfDownload({ target }: { target: CardTarget | null }
       </Button>
     );
   }
-  const href = classResultHref(target, true, fresh);
+  const href = classResultHref(target, true, { fresh });
   return (
     <div className="flex items-center gap-1">
       <Button

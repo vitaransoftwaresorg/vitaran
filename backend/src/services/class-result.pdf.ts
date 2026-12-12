@@ -41,6 +41,8 @@ export type ClassResultPdfData = {
   classLevel: number;
   testNumber: number;
   testId: string;
+  /** When set, PDF is one section only (header shows Class 6-A). */
+  sectionLabel?: string | null;
   subjects: Array<{ label: string; max: number | null }>;
   totalMax: number | null;
   rows: ClassResultRow[];
@@ -227,7 +229,10 @@ function drawHeader(ctx: Ctx, page: PDFPage, data: ClassResultPdfData, logos: Lo
   const title = `Test ${data.testNumber} Results`;
   display(ctx, page, title, W / 2, y + 27, W - 2 * M, 20, 14, BRAND_900);
 
-  const facts = [`Class ${data.classLevel}`, data.programName, data.testId ? `Test ID ${data.testId}` : ""]
+  const classFact = data.sectionLabel
+    ? `Class ${data.classLevel}-${data.sectionLabel}`
+    : `Class ${data.classLevel}`;
+  const facts = [classFact, data.programName, data.testId ? `Test ID ${data.testId}` : ""]
     .map((part) => part.trim())
     .filter((part, index, all) => part && all.indexOf(part) === index);
   const line = facts.join("   |   ");
@@ -245,7 +250,10 @@ function drawRunningHeader(ctx: Ctx, page: PDFPage, data: ClassResultPdfData) {
   page.drawRectangle({ x: 0, y: page.getHeight() - 7, width: W, height: 7, color: BRAND_900 });
   page.drawRectangle({ x: 0, y: page.getHeight() - 9, width: W, height: 2, color: GOLD });
   text(page, truncate(ctx.fonts.bold, data.schoolName, 10, W / 2), M, 30, { font: ctx.fonts.bold, size: 10, color: BRAND_950 });
-  text(page, `Test ${data.testNumber} Results  |  Class ${data.classLevel}`, W - M, 30, {
+  const runningClass = data.sectionLabel
+    ? `Class ${data.classLevel}-${data.sectionLabel}`
+    : `Class ${data.classLevel}`;
+  text(page, `Test ${data.testNumber} Results  |  ${runningClass}`, W - M, 30, {
     font: ctx.fonts.regular,
     size: 9,
     color: N_500,
@@ -443,7 +451,9 @@ export async function renderClassResultPdf(data: ClassResultPdfData, assets: Cla
         "Results",
         data.schoolName,
         data.programName,
-        `Class-${data.classLevel}`,
+        data.sectionLabel
+          ? `Class-${data.classLevel}-${data.sectionLabel}`
+          : `Class-${data.classLevel}`,
         `Test-${data.testNumber}`,
         data.testId,
       ],

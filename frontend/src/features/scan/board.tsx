@@ -162,42 +162,60 @@ export function ScanBoard({ portal }: { portal: ScanPortal }) {
     if (!items.length) return;
     setSavingAll(true);
     setSaveProgress({ done: 0, total: items.length });
-    const failures: string[] = [];
     const label = (item: ScanPreview) => `${item.scan.student.name} (Reg ${item.scan.student.rollNo})`;
+    const byPreview = new Map(items.map((item) => [item.previewId, item]));
     let saved = 0;
     let done = 0;
-    try {
-      for (let start = 0; start < items.length; start += SAVE_CHUNK) {
-        const chunk = items.slice(start, start + SAVE_CHUNK);
+
+    async function saveChunk(ids: string[]) {
+      const failed: Array<{ id: string; message: string }> = [];
+      for (let start = 0; start < ids.length; start += SAVE_CHUNK) {
+        const chunkIds = ids.slice(start, start + SAVE_CHUNK);
         try {
-          const response = await commitScansAction(portal, chunk.map((item) => item.previewId));
+          const response = await commitScansAction(portal, chunkIds);
           if (!response.ok) throw new Error(response.message);
-          const byId = new Map(chunk.map((item) => [item.previewId, item]));
           for (const result of response.results) {
-            const item = byId.get(result.previewId);
             if (result.ok) {
               saved += 1;
               removeScanBatchById(result.previewId);
-            } else if (item) failures.push(`${label(item)}: ${result.message}`);
+            } else {
+              failed.push({ id: result.previewId, message: result.message });
+            }
           }
         } catch (error) {
           const message = error instanceof Error ? error.message : "Could not save";
-          failures.push(...chunk.map((item) => `${label(item)}: ${message}`));
+          for (const id of chunkIds) failed.push({ id, message });
         }
-        done += chunk.length;
+        done = Math.min(items.length, done + chunkIds.length);
         setSaveProgress({ done, total: items.length });
       }
+      return failed;
+    }
+
+    try {
+      // First pass, then one automatic retry for leftovers (timeouts / transient sheet writes).
+      let failed = await saveChunk(items.map((item) => item.previewId));
+      if (failed.length) {
+        setSaveProgress({ done: saved, total: items.length });
+        failed = await saveChunk(failed.map((row) => row.id));
+      }
+      const failureLines = failed.map((row) => {
+        const item = byPreview.get(row.id);
+        return item ? `${label(item)}: ${row.message}` : row.message;
+      });
+      if (failureLines.length) {
+        toast.warning(`Saved ${saved} of ${items.length} sheets`, {
+          description:
+            failureLines.slice(0, 6).join("\n") +
+            (failureLines.length > 6 ? `\n+${failureLines.length - 6} more` : ""),
+          duration: 15000,
+          classNames: { description: "whitespace-pre-line" },
+        });
+      } else toast.success(`Saved all ${saved} sheet${saved === 1 ? "" : "s"}`);
     } finally {
       setSavingAll(false);
       router.refresh();
     }
-    if (failures.length) {
-      toast.warning(`Saved ${saved} of ${items.length} sheets`, {
-        description: failures.slice(0, 6).join("\n") + (failures.length > 6 ? `\n+${failures.length - 6} more` : ""),
-        duration: 15000,
-        classNames: { description: "whitespace-pre-line" },
-      });
-    } else toast.success(`Saved all ${saved} sheet${saved === 1 ? "" : "s"}`);
   }
 
   function onQueued(items: ScanQueueItem[]) {

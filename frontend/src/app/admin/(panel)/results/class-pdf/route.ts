@@ -3,6 +3,9 @@ import { fetchClassResultPdf } from "@/services/results";
 
 export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
-  const upstream = await fetchClassResultPdf(query.get("set") ?? "", Number(query.get("class")));
+  const bySection = query.get("bySection") === "1" || query.get("bySection") === "true";
+  const upstream = await fetchClassResultPdf(query.get("set") ?? "", Number(query.get("class")), "admin", {
+    bySection,
+  });
   return fileResponse(request, upstream, "No results saved for this class yet");
 }
