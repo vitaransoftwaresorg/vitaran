@@ -53,6 +53,8 @@ logger -t "$LOG_TAG" "deploying ${LOCAL} → ${REMOTE}"
 write_status "$REMOTE" "deploying" "from ${LOCAL}"
 
 chmod +x "$ROOT/scripts/vps-deploy.sh"
+# vps-deploy.sh takes the same lock. Release this one first or the child waits forever.
+flock -u 9
 if ! "$ROOT/scripts/vps-deploy.sh"; then
   write_status "$(git rev-parse HEAD)" "failed" "vps-deploy.sh exited non-zero"
   logger -t "$LOG_TAG" "deploy failed"

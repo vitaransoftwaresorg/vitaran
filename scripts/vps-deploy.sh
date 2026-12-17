@@ -4,7 +4,13 @@
 set -euo pipefail
 
 ROOT="/srv/apps/vitaranlearning"
+LOCK_FILE="/tmp/vitaranlearning-deploy.lock"
 cd "$ROOT"
+
+# GitHub Actions SSH and the VPS pull-agent must not build at the same time.
+exec 8>"$LOCK_FILE"
+echo "Waiting for any in-progress deploy to finish."
+flock 8
 
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 # shellcheck disable=SC1091
@@ -47,6 +53,18 @@ npm run build
 
 fresh_npm_ci "$ROOT/frontend"
 cd "$ROOT/frontend"
+# A crashed or overlapping build leaves .next/lock and the next build refuses to start.
+next_lock="$ROOT/frontend/.next/lock"
+if [ -e "$next_lock" ]; then
+  if pgrep -f "[n]ext build" >/dev/null 2>&1; then
+    echo "Waiting for the other next build to exit."
+    while pgrep -f "[n]ext build" >/dev/null 2>&1; do
+      sleep 5
+    done
+  fi
+  echo "Removing stale Next.js build lock."
+  rm -rf "$next_lock"
+fi
 npm run build
 
 cd "$ROOT"
