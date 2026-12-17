@@ -29,7 +29,15 @@ export function createApp() {
     cors({
       origin: getCorsOrigins(),
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowedHeaders: ["Authorization", "Content-Type", "Accept", "X-Test-Id"],
+      allowedHeaders: [
+        "Authorization",
+        "Content-Type",
+        "Accept",
+        "X-Test-Id",
+        "X-Exam-Pattern",
+        "X-School-Key-Id",
+        "X-Answer-Key-Id",
+      ],
     }),
   );
   app.use(express.json({ limit: REQUEST_BODY_LIMIT }));

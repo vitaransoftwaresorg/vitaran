@@ -287,6 +287,9 @@ export type ScanDto = {
     correctMarks: number;
     wrongMarks: number;
   }>;
+  /** Platform, or the school name whose key scored this sheet. */
+  keyOwner?: string;
+  answerKeyId?: string;
   createdAt: string;
 };
 
@@ -539,43 +542,91 @@ function rankKeyForSchool(key: ScanKey, school: ScanSchool, sectionId: string | 
 }
 
 /**
- * Admin “platform” pick: skip regular School Keys overrides only.
- * Customized school keys stay available (they are not platform-vs-school overrides).
+ * Admin “platform” pick: platform keys only.
+ * School keys are used only when the admin selected that school in the picker.
  */
 function keysForForcePlatform(
   keys: ScanKey[],
-  school: ScanSchool | null,
-  sectionId?: string | null,
+  _school: ScanSchool | null,
+  _sectionId?: string | null,
 ) {
-  const withoutOverrides = keys.filter((key) => !isRegularSchoolOverride(key));
-  if (!school) {
-    return withoutOverrides
-      .filter((key) => !key.school && key.type === SchoolType.REGULAR)
-      .sort((a, b) => Number(b.published) - Number(a.published));
-  }
-  return withoutOverrides
-    .map((key) => ({ key, rank: rankKeyForSchool(key, school, sectionId) }))
-    .filter((row) => row.rank < 99)
-    .sort((a, b) => a.rank - b.rank || Number(b.key.published) - Number(a.key.published))
-    .map((row) => row.key);
+  return keys
+    .filter((key) => !key.school && key.type === SchoolType.REGULAR && keyHasAnswers(key))
+    .sort((a, b) => Number(b.published) - Number(a.published));
 }
 
 /** True when this key can grade a sheet for the school (school override or our platform key). */
 function keyVisibleTo(key: ScanKey, school: ScanSchool) {
+  // Section school keys belong to this school even before a student section is known.
+  if (key.schoolId === school.id && keyHasAnswers(key)) return true;
   return rankKeyForSchool(key, school, undefined) < 99;
 }
 
+/** School/teacher hint: the key OMR will actually score with (school override beats platform). */
+function displayKeysFor(keys: ScanKey[], school: ScanSchool | null) {
+  if (school) {
+    const bySlot = new Map<string, ScanKey>();
+    for (const key of keys) {
+      const slot = `${key.programCode}:${key.classLevel}:${key.testNumber}`;
+      const existing = bySlot.get(slot);
+      const schoolOwned = key.schoolId === school.id;
+      if (!existing) {
+        bySlot.set(slot, key);
+        continue;
+      }
+      const existingOwned = existing.schoolId === school.id;
+      if (schoolOwned && !existingOwned) {
+        bySlot.set(slot, key);
+        continue;
+      }
+      if (schoolOwned && existingOwned && !key.sectionId && existing.sectionId) {
+        bySlot.set(slot, key);
+      }
+    }
+    const picked = [...bySlot.values()];
+    if (picked.length) return picked;
+  }
+  const platformKeys = keys.filter((key) => !key.school && key.type === SchoolType.REGULAR);
+  const customizedKeys = keys.filter((key) => key.type === SchoolType.CUSTOMIZED && key.school);
+  if (platformKeys.length) return platformKeys;
+  if (customizedKeys.length) return customizedKeys;
+  return keys;
+}
+
 type ResolveKeyOptions = {
-  /** Admin picker: score with a regular School Keys override as its own key. */
+  /** Admin picker: score with this school key only (regular override or customized school key). */
   schoolKeyId?: string;
   /** Admin picker: exact platform/program key when several share the test ID. */
   answerKeyId?: string;
   /**
-   * Admin with no School Keys override selected — skip regular school overrides.
-   * Customized school Answer Keys still apply for that school (no platform/school pick).
+   * Admin platform pick: score with the platform key only.
+   * Do not switch to a school override or a customized school key.
    */
   forcePlatform?: boolean;
 };
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function uuidOrUndefined(value: string | null | undefined) {
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  return trimmed && UUID_RE.test(trimmed) ? trimmed : undefined;
+}
+
+/** Admin scan: school pick uses only that school key; otherwise platform only. */
+function adminKeyOptions(
+  context: ScanContext,
+  schoolKeyId?: string | null,
+  answerKeyId?: string | null,
+): ResolveKeyOptions {
+  if (context.kind !== "admin") return {};
+  const schoolId = uuidOrUndefined(schoolKeyId);
+  if (schoolId) return { schoolKeyId: schoolId };
+  return {
+    answerKeyId: uuidOrUndefined(answerKeyId),
+    forcePlatform: true,
+  };
+}
 
 function contextProgramCodes(context: ScanContext): Set<string> | null {
   if (context.kind === "school") return new Set(context.school.programCodes);
@@ -602,6 +653,9 @@ async function loadSelectedAnswerKey(answerKeyId: string, testId: string) {
   if (key.testId?.trim().toUpperCase() !== testId.trim().toUpperCase()) {
     throw new AppError(422, "Selected answer key does not match this test ID.");
   }
+  if (key.schoolId) {
+    throw new AppError(422, "Platform evaluation needs the platform answer key. Select that school key to score with school answers.");
+  }
   return key;
 }
 
@@ -612,27 +666,29 @@ async function resolveKey(
   student: ScanStudent,
   options: ResolveKeyOptions = {},
 ) {
+  // Admin picked a school key — score with that key only. Never fall through to the platform key.
+  if (options.schoolKeyId) {
+    const testId = tests[0] ?? "";
+    const key = await loadSelectedSchoolKey(options.schoolKeyId, testId);
+    const who = `${student.name || student.rollNo} (${student.rollNo})`;
+    if (key.classLevel !== student.classLevel) {
+      throw new AppError(
+        422,
+        `Test ID ${testId} is for Class ${key.classLevel}, but ${who} is in Class ${student.classLevel}.`,
+      );
+    }
+    if (student.programCode && key.programCode !== student.programCode) {
+      throw new AppError(
+        422,
+        `Test ID ${testId} belongs to a different program than ${who}.`,
+      );
+    }
+    return { key, school };
+  }
+
   let lastError: unknown;
   for (const testId of tests) {
     try {
-      if (options.schoolKeyId) {
-        const key = await loadSelectedSchoolKey(options.schoolKeyId, testId);
-        const who = `${student.name || student.rollNo} (${student.rollNo})`;
-        if (key.classLevel !== student.classLevel) {
-          throw new AppError(
-            422,
-            `Test ID ${testId} is for Class ${key.classLevel}, but ${who} is in Class ${student.classLevel}.`,
-          );
-        }
-        if (student.programCode && key.programCode !== student.programCode) {
-          throw new AppError(
-            422,
-            `Test ID ${testId} belongs to a different program than ${who}.`,
-          );
-        }
-        return { key, school };
-      }
-
       if (options.answerKeyId) {
         const key = await loadSelectedAnswerKey(options.answerKeyId, testId);
         const who = `${student.name || student.rollNo} (${student.rollNo})`;
@@ -916,6 +972,8 @@ function toDto(row: scanRepository.OmScanRow, previewId?: string): ScanDto {
     answers: asMarked((row.answers as Pending["answers"]) ?? {}),
     keyAnswers: asAnswers(row.answerKey.answers),
     keyTypeRanges: asKeyTypeRanges(row.answerKey.keyTypeRanges),
+    keyOwner: row.answerKey.school?.name?.trim() || "Platform",
+    answerKeyId: row.answerKey.id,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -963,6 +1021,8 @@ function unsavedDto(previewId: string, row: Pending, _embedImage = true): ScanDt
     answers: asMarked(row.answers),
     keyAnswers: asAnswers(row.key.answers),
     keyTypeRanges: asKeyTypeRanges(row.key.keyTypeRanges),
+    keyOwner: row.key.school?.name?.trim() || "Platform",
+    answerKeyId: row.key.id,
     createdAt: new Date().toISOString(),
   };
 }
@@ -1351,18 +1411,12 @@ export async function checkTestId(context: ScanContext, testId: string) {
       programName: named !== key.programCode ? named : (catalog.get(key.programCode) ?? key.programCode),
       owner,
       sectionName: section || null,
+      /** What OMR will score with: a school override, or the platform key. */
+      keyKind: key.schoolId ? ("school" as const) : ("platform" as const),
     };
   };
-  const platformKeys = keys.filter((key) => !key.school && key.type === SchoolType.REGULAR);
-  const customizedKeys = keys.filter((key) => key.type === SchoolType.CUSTOMIZED && key.school);
-  // Prefer platform rows for shared test IDs; otherwise show customized (or any) keys.
-  const displayKeys = platformKeys.length
-    ? platformKeys
-    : customizedKeys.length
-      ? customizedKeys
-      : keys;
-  // Admin: one selectable key per program when this test ID spans multiple programs.
-  // Prefer platform REGULAR, then any filled key for that program.
+  const displayKeys = displayKeysFor(keys, school);
+  // Admin program picker is platform keys only. School keys are chosen in the school picker.
   const programKeys =
     context.kind === "admin"
       ? (() => {
@@ -1374,73 +1428,48 @@ export async function checkTestId(context: ScanContext, testId: string) {
               programName: string;
               classLevel: number;
               testNumber: number;
-              rank: number;
             }
           >();
-          const rankOf = (key: (typeof keys)[number]) => {
-            if (!key.school && key.type === SchoolType.REGULAR) return 0;
-            if (key.type === SchoolType.CUSTOMIZED && key.school) return 1;
-            if (isRegularSchoolOverride(key)) return 2;
-            return 3;
-          };
           for (const key of keys) {
-            const rank = rankOf(key);
-            const existing = byProgram.get(key.programCode);
-            if (existing && existing.rank <= rank) continue;
+            if (key.schoolId || key.type !== SchoolType.REGULAR) continue;
+            if (byProgram.has(key.programCode)) continue;
             byProgram.set(key.programCode, {
               id: key.id,
               programCode: key.programCode,
               programName: toKeyRow(key).programName,
               classLevel: key.classLevel,
               testNumber: key.testNumber,
-              rank,
             });
           }
-          return [...byProgram.values()]
-            .map(({ rank: _rank, ...row }) => row)
-            .sort((a, b) => a.programName.localeCompare(b.programName));
+          return [...byProgram.values()].sort((a, b) => a.programName.localeCompare(b.programName));
         })()
       : [];
-  // Admin OMR school-key picker: only when this test ID has ≥1 filled School Keys override.
-  // Scope to the selected program when admin already picked one (client filters too).
+  // Every filled school key. Collapsing to one row per school hid section keys and
+  // could leave a class-wide copy of the platform key as the only choice.
   const schoolKeys =
     context.kind === "admin"
-      ? (() => {
-          const bySchool = new Map<
-            string,
-            {
-              id: string;
-              schoolId: string;
-              schoolName: string;
-              sectionId: string | null;
-              sectionName: string | null;
-              classLevel: number;
-              programCode: string;
-              programName: string;
-            }
-          >();
-          for (const key of keys) {
-            if (!isRegularSchoolOverride(key) || !key.school) continue;
-            const existing = bySchool.get(`${key.schoolId}:${key.programCode}`);
-            const row = {
-              id: key.id,
-              schoolId: key.school.id,
-              schoolName: key.school.name,
-              sectionId: key.sectionId,
-              sectionName: key.section?.name?.trim() || null,
-              classLevel: key.classLevel,
-              programCode: key.programCode,
-              programName: toKeyRow(key).programName,
-            };
-            // Prefer class-wide key (no section) when both exist for the same school/program.
-            if (!existing || (existing.sectionId && !row.sectionId)) {
-              bySchool.set(`${key.schoolId}:${key.programCode}`, row);
-            }
-          }
-          return [...bySchool.values()].sort((a, b) =>
-            a.schoolName.localeCompare(b.schoolName),
-          );
-        })()
+      ? keys
+          .filter(
+            (key) =>
+              key.school &&
+              keyHasAnswers(key) &&
+              (isRegularSchoolOverride(key) || key.type === SchoolType.CUSTOMIZED),
+          )
+          .map((key) => ({
+            id: key.id,
+            schoolId: key.school!.id,
+            schoolName: key.school!.name,
+            sectionId: key.sectionId,
+            sectionName: key.section?.name?.trim() || null,
+            classLevel: key.classLevel,
+            programCode: key.programCode,
+            programName: toKeyRow(key).programName,
+          }))
+          .sort(
+            (a, b) =>
+              a.schoolName.localeCompare(b.schoolName) ||
+              (a.sectionName ?? "").localeCompare(b.sectionName ?? ""),
+          )
       : [];
   return {
     testId: keys[0]!.testId!.trim(),
@@ -1476,7 +1505,7 @@ export async function registerOmrPdf(
   }
   let accepted = false;
   try {
-    const { testId, keys, schoolKeys, programKeys } = await checkTestId(
+    const { testId, keys, programKeys, schoolKeys } = await checkTestId(
       context,
       identity.testId ?? "",
     );
@@ -1497,31 +1526,37 @@ export async function registerOmrPdf(
         "Choose the exam pattern (Maths / Sciences / Maths Sciences, or MPCB / PCB / MPC) before uploading",
       );
     }
-    const uuidOk =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const schoolKeyIdRaw =
       typeof identity.schoolKeyId === "string" ? identity.schoolKeyId.trim() : "";
-    const schoolKeyId =
-      context.kind === "admin" &&
-      schoolKeyIdRaw &&
-      uuidOk.test(schoolKeyIdRaw) &&
-      schoolKeys.some((row) => row.id === schoolKeyIdRaw)
-        ? schoolKeyIdRaw
-        : null;
+    let schoolKeyId: string | null = null;
+    if (context.kind === "admin" && schoolKeyIdRaw) {
+      if (!UUID_RE.test(schoolKeyIdRaw)) {
+        throw new AppError(400, "Select a valid school answer key.");
+      }
+      // Reject unknown school keys instead of silently falling back to the platform key.
+      await loadSelectedSchoolKey(schoolKeyIdRaw, testId);
+      schoolKeyId = schoolKeyIdRaw;
+    }
     const answerKeyIdRaw =
       typeof identity.answerKeyId === "string" ? identity.answerKeyId.trim() : "";
     const answerKeyId =
-      context.kind === "admin"
+      context.kind === "admin" && !schoolKeyId
         ? answerKeyIdRaw &&
-          uuidOk.test(answerKeyIdRaw) &&
+          UUID_RE.test(answerKeyIdRaw) &&
           (programKeys.length === 0 || programKeys.some((row) => row.id === answerKeyIdRaw))
           ? answerKeyIdRaw
           : programKeys.length === 1
             ? programKeys[0]!.id
             : null
         : null;
-    if (context.kind === "admin" && programKeys.length > 1 && !answerKeyId) {
+    if (context.kind === "admin" && !schoolKeyId && programKeys.length > 1 && !answerKeyId) {
       throw new AppError(400, "Select which program answer key to use for this test ID.");
+    }
+    if (context.kind === "admin" && !schoolKeyId && programKeys.length === 0 && (schoolKeys?.length ?? 0) > 0) {
+      throw new AppError(400, "Select a school answer key for this test ID.");
+    }
+    if (context.kind === "admin" && !schoolKeyId && answerKeyId) {
+      await loadSelectedAnswerKey(answerKeyId, testId);
     }
     purgeExpiredPdfBatches();
     const owner = ownerOf(context);
@@ -1948,7 +1983,7 @@ export async function previewScan(
     rollNo?: string;
     testId?: string;
     schoolId?: string;
-    /** Admin: school answer key to merge over platform (default none). */
+    /** Admin: score with this school answer key only. */
     schoolKeyId?: string;
     /** Admin: platform/program key when the same test ID spans multiple programs. */
     answerKeyId?: string;
@@ -1995,24 +2030,15 @@ export async function previewScan(
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identity.schoolId)
       ? identity.schoolId
       : undefined;
-  const schoolKeyId =
-    context.kind === "admin" &&
-    typeof identity.schoolKeyId === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identity.schoolKeyId)
-      ? identity.schoolKeyId
-      : undefined;
-  const answerKeyId =
-    context.kind === "admin" &&
-    typeof identity.answerKeyId === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identity.answerKeyId)
-      ? identity.answerKeyId
-      : undefined;
-  /** Admin OMR: no school key selected → platform only (do not auto-use student school key). */
-  const keyOptions: ResolveKeyOptions = {
-    schoolKeyId,
-    answerKeyId,
-    forcePlatform: context.kind === "admin" && !schoolKeyId,
-  };
+  /** Admin OMR: school pick → that school key only; otherwise platform only. */
+  const keyOptions: ResolveKeyOptions = adminKeyOptions(
+    context,
+    identity.schoolKeyId,
+    identity.answerKeyId,
+  );
+  if (keyOptions.schoolKeyId && typedTest) {
+    await loadSelectedSchoolKey(keyOptions.schoolKeyId, typedTest);
+  }
   // Empty reg + name is allowed — shared blank is empty string (not 0000000).
   const blankWalkIn =
     Boolean(walkInName) &&
@@ -2337,10 +2363,11 @@ async function rebindPendingRoll(context: ScanContext, previewId: string, rollNo
     return;
   }
   const enrolled = await resolveStudent(row.school, [clean]);
-  const pendingKeyOptions: ResolveKeyOptions = {
-    schoolKeyId: row.key.schoolId ? row.key.id : undefined,
-    forcePlatform: row.context.kind === "admin" && !row.key.schoolId,
-  };
+  const pendingKeyOptions: ResolveKeyOptions = adminKeyOptions(
+    row.context,
+    row.key.schoolId ? row.key.id : undefined,
+    row.key.schoolId ? undefined : row.key.id,
+  );
   const { key } = await resolveKey(
     row.school,
     [row.identity.testId],
@@ -2471,10 +2498,11 @@ export async function bindPendingIdentity(
     };
   }
 
-  const pendingKeyOptions: ResolveKeyOptions = {
-    schoolKeyId: row.key.schoolId ? row.key.id : undefined,
-    forcePlatform: row.context.kind === "admin" && !row.key.schoolId,
-  };
+  const pendingKeyOptions: ResolveKeyOptions = adminKeyOptions(
+    row.context,
+    row.key.schoolId ? row.key.id : undefined,
+    row.key.schoolId ? undefined : row.key.id,
+  );
 
   let key: ScanKey;
   if (enrolled) {

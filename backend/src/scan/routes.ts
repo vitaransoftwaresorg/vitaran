@@ -128,17 +128,22 @@ function omrRouter(contextOf: (res: Response) => scanService.ScanContext) {
     const uprightFlag = typeof body?.upright === "string" ? body.upright.trim().toLowerCase() : "";
     const classRaw = typeof body?.classLevel === "string" ? body.classLevel.trim() : "";
     const classLevel = /^\d{1,2}$/.test(classRaw) ? Number(classRaw) : undefined;
+    const pick = (...sources: unknown[]) =>
+      sources
+        .flatMap((value) => (Array.isArray(value) ? value : [value]))
+        .map((value) => (typeof value === "string" ? value.trim() : ""))
+        .find(Boolean) ?? "";
     sendSuccess(
       res,
       await scanService.previewScan(contextOf(res), file.buffer, file.originalname, {
         // Only forward rollNo when the client sent it — omit = read bubbles;
         // "" = empty-reg walk-in (shared blank). Never default missing to "".
         rollNo: typeof body?.rollNo === "string" ? body.rollNo : undefined,
-        testId: typeof body?.testId === "string" ? body.testId : "",
+        testId: pick(body?.testId, req.query?.testId, req.get("x-test-id")),
         schoolId: typeof body?.schoolId === "string" ? body.schoolId : "",
-        schoolKeyId: typeof body?.schoolKeyId === "string" ? body.schoolKeyId : "",
-        answerKeyId: typeof body?.answerKeyId === "string" ? body.answerKeyId : "",
-        examPattern: typeof body?.examPattern === "string" ? body.examPattern : "",
+        schoolKeyId: pick(body?.schoolKeyId, req.query?.schoolKeyId, req.get("x-school-key-id")),
+        answerKeyId: pick(body?.answerKeyId, req.query?.answerKeyId, req.get("x-answer-key-id")),
+        examPattern: pick(body?.examPattern, req.query?.examPattern, req.get("x-exam-pattern")),
         studentName: typeof body?.studentName === "string" ? body.studentName : "",
         sectionId: typeof body?.sectionId === "string" ? body.sectionId : "",
         classLevel,

@@ -33,7 +33,7 @@ import {
 } from "./batch-store";
 import { useIsPhone } from "./use-is-phone";
 import type { ScanPortal } from "@/services/scans";
-import { formatMarks } from "@/types/scan";
+import { formatMarks, scoredWithLabel } from "@/types/scan";
 
 const BASE: Record<ScanPortal, string> = {
   admin: "/admin/omr-scan",
@@ -242,6 +242,7 @@ export function ScanReviewPage({ portal }: { portal: ScanPortal }) {
             {!compact ? (
               <p className="mt-0.5 text-sm text-neutral-600">
                 {scan.student.programName} · Test ID {scan.testId} · {scan.student.schoolName}
+                {scoredWithLabel(scan) ? ` · ${scoredWithLabel(scan)}` : ""}
                 {scan.examDate ? ` · ${scan.examDate}` : ""}
               </p>
             ) : (

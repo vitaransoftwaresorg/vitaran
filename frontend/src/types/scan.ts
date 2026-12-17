@@ -32,11 +32,12 @@ export type TestIdCheck = {
     /** Platform or school name that owns this key. */
     owner?: string;
     sectionName?: string | null;
+    /** School override vs platform key — what OMR will score with. */
+    keyKind?: "school" | "platform";
   }>;
   /**
-   * Admin OMR only: regular School Keys overrides for this test ID.
-   * Empty → no platform/school picker (platform key, or a customized school’s own key).
-   * Customized school keys are never listed here — they are the primary key for that school.
+   * Admin OMR only: filled school keys for this test ID (regular overrides and customized school keys).
+   * Empty → no platform/school picker.
    */
   schoolKeys?: Array<{
     id: string;
@@ -104,6 +105,9 @@ export type OmScan = {
   sheetImage?: string;
   answers: Record<string, Array<"A" | "B" | "C" | "D">>;
   keyAnswers?: Record<string, string>;
+  /** Platform, or the school whose key scored this sheet. */
+  keyOwner?: string;
+  answerKeyId?: string;
   /** Normal vs MCQ ranges from the answer key (partial credit only for MCQ). */
   keyTypeRanges?: Array<{
     from: number;
@@ -114,6 +118,13 @@ export type OmScan = {
   }>;
   createdAt: string;
 };
+
+/** Label for the answer key that scored an OMR sheet. */
+export function scoredWithLabel(scan: Pick<OmScan, "keyOwner">) {
+  const owner = scan.keyOwner?.trim();
+  if (!owner) return null;
+  return owner === "Platform" ? "Platform" : `${owner} school key`;
+}
 
 export type ScanPreview = {
   previewId: string;

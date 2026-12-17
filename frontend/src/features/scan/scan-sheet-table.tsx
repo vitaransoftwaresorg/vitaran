@@ -16,7 +16,7 @@ import {
   recoverPdfPageAction,
   type PreviewScanFailure,
 } from "./actions";
-import { getPdfJob, getScanBatch, majorityWalkInFromBatch, setScanBatch, type PdfFailure } from "./batch-store";
+import { getOmScanSetup, getPdfJob, getScanBatch, majorityWalkInFromBatch, setScanBatch, type PdfFailure } from "./batch-store";
 import { asJpegFile } from "./camera";
 import { fetchOriginalSheetDirect, fetchPreviewSheetDirect } from "./client-upload";
 import { OmrRollRecovery } from "./omr-roll-recovery";
@@ -273,9 +273,15 @@ export function ScanSheetTable({
         const blob = await fetch(url).then((response) => response.blob());
         URL.revokeObjectURL(url);
         const form = new FormData();
-        form.append("file", await asJpegFile(blob));
         form.append("testId", testId);
         if (examPattern) form.append("examPattern", examPattern);
+        const setup = getOmScanSetup();
+        if (setup.schoolKeyPick && setup.schoolKeyPick !== "__platform__") {
+          form.append("schoolKeyId", setup.schoolKeyPick);
+        } else if (setup.programKeyPick) {
+          form.append("answerKeyId", setup.programKeyPick);
+        }
+        form.append("file", await asJpegFile(blob));
         form.append("rollNo", identity.rollNo);
         form.append("flat", "1");
         form.append("upright", "1");

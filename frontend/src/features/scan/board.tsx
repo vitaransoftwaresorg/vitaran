@@ -25,7 +25,7 @@ import type { ScanQueueItem } from "./queue-item";
 import { ScanSheetTable } from "./scan-sheet-table";
 import { useIsPhone } from "./use-is-phone";
 import type { ScanPortal } from "@/services/scans";
-import { formatMarks, type ScanPreview } from "@/types/scan";
+import { formatMarks, scoredWithLabel, type ScanPreview } from "@/types/scan";
 
 const BASE: Record<ScanPortal, string> = {
   admin: "/admin/omr-scan",
@@ -445,6 +445,7 @@ export function ScanBoard({ portal }: { portal: ScanPortal }) {
                       : ""}
                     {" · "}
                     Test No {batch[0].scan.testNumber}
+                    {scoredWithLabel(batch[0].scan) ? ` · ${scoredWithLabel(batch[0].scan)}` : ""}
                   </p>
                 </div>
               ) : null}
@@ -541,6 +542,9 @@ function MobileSheetPreview({
           {formatMarks(scan.total)}
           <span className="text-base font-semibold text-neutral-500">/{formatMarks(scan.maxTotal)}</span>
         </p>
+        {scoredWithLabel(scan) ? (
+          <p className="mt-1 text-xs font-semibold text-neutral-600">{scoredWithLabel(scan)}</p>
+        ) : null}
       </div>
       <div className="flex flex-col gap-2">
         <Button type="button" onClick={onSave} disabled={saving} className="h-11 w-full">

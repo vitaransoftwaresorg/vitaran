@@ -215,8 +215,7 @@ export function ScanCamera({
           (row) => !selectedProgramCode || row.programCode === selectedProgramCode,
         )
       : [];
-  // Regular test IDs: show Platform/School picker only when this test ID has ≥1 school key.
-  // Customized school keys are never listed — no picker for those test IDs.
+  // Show Platform/School picker when this test ID has at least one school key.
   const showSchoolKeyPicker = schoolKeys.length >= 1;
   const selectedSchoolKey =
     showSchoolKeyPicker &&
@@ -226,7 +225,15 @@ export function ScanCamera({
       ? schoolKeyPick
       : "";
   const programKeyReady = !showProgramKeyPicker || programKeyPick != null;
-  const schoolKeyReady = !showSchoolKeyPicker || schoolKeyPick != null;
+  const hasPlatformKey = (checked?.ok ? checked.keys : []).some(
+    (row) => !row.owner || row.owner === "Platform",
+  );
+  const schoolKeyReady =
+    !showSchoolKeyPicker ||
+    (schoolKeyPick != null && (hasPlatformKey || schoolKeyPick !== SCHOOL_KEY_PLATFORM));
+  /** School pick scores with that school key only. Do not also send the platform key. */
+  const scanSchoolKeyId = selectedSchoolKey || undefined;
+  const scanAnswerKeyId = selectedSchoolKey ? undefined : selectedProgramKey || undefined;
   const patternClassLevel = checked?.ok
     ? (programKeys.find((row) => row.id === selectedProgramKey)?.classLevel ??
       checked.keys[0]?.classLevel)
@@ -282,16 +289,19 @@ export function ScanCamera({
   }, [schoolKeyPick, programKeyPick]);
 
   useEffect(() => {
+    // Wait until this test ID check finishes. schoolKeys is empty while it is pending.
+    if (!checked?.ok) return;
     if (schoolKeyPick == null || schoolKeyPick === SCHOOL_KEY_PLATFORM) return;
     if (schoolKeys.some((row) => row.id === schoolKeyPick)) return;
     setSchoolKeyPick(null);
-  }, [schoolKeyPick, schoolKeys]);
+  }, [checked?.ok, schoolKeyPick, schoolKeys]);
 
   useEffect(() => {
+    if (!checked?.ok) return;
     if (programKeyPick == null) return;
     if (programKeys.some((row) => row.id === programKeyPick)) return;
     setProgramKeyPick(null);
-  }, [programKeyPick, programKeys]);
+  }, [checked?.ok, programKeyPick, programKeys]);
 
   /** Every scan and upload needs a 6–7 digit test ID that has an answer key. Returns keys when ok. */
   async function verifyTestId(): Promise<false | TestIdCheck["keys"]> {
@@ -416,14 +426,16 @@ export function ScanCamera({
     // Hidden unless this regular test ID already has at least one school key.
     if (!showSchoolKeyPicker) return null;
     const items = [
-      { value: SCHOOL_KEY_PLATFORM, label: "Platform key" },
+      ...(hasPlatformKey ? [{ value: SCHOOL_KEY_PLATFORM, label: "Platform" }] : []),
       ...schoolKeys.map((row) => ({
         value: row.id,
-        label: row.schoolName,
+        label: row.sectionName?.trim()
+          ? `School key · ${row.schoolName} · Section ${row.sectionName.trim()}`
+          : `School key · ${row.schoolName}`,
       })),
     ];
     const pickValid =
-      schoolKeyPick === SCHOOL_KEY_PLATFORM ||
+      (hasPlatformKey && schoolKeyPick === SCHOOL_KEY_PLATFORM) ||
       (schoolKeyPick != null && schoolKeys.some((row) => row.id === schoolKeyPick));
     return (
       <div className="space-y-1.5">
@@ -454,12 +466,22 @@ export function ScanCamera({
           </SelectContent>
         </Select>
         <p className="text-[11px] text-neutral-500">
-          Only shown because this test ID has a school key. Each key is scored on its own
-          answers and question count.
+          Platform scores with the platform key. School key scores with that school key only.
         </p>
       </div>
     );
   }
+
+  const chosenSchool = schoolKeys.find((row) => row.id === schoolKeyPick);
+  const chosenKeyLine = !showSchoolKeyPicker
+    ? null
+    : schoolKeyPick === SCHOOL_KEY_PLATFORM
+      ? "Platform"
+      : chosenSchool
+        ? chosenSchool.sectionName?.trim()
+          ? `School key · ${chosenSchool.schoolName} · Section ${chosenSchool.sectionName.trim()}`
+          : `School key · ${chosenSchool.schoolName}`
+        : null;
 
   const testHint = !enteredTest ? (
     <p className="text-[11px] text-neutral-500">Enter the 6-digit test ID first, then upload.</p>
@@ -475,16 +497,26 @@ export function ScanCamera({
   ) : checked.ok ? (
     portal === "admin" ? (
       <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs text-emerald-900">
-        {checked.keys.map((key, index) => (
-          <p
-            key={`${key.owner ?? "platform"}:${key.sectionName ?? ""}:${key.programCode}:${key.classLevel}:${key.testNumber}:${index}`}
-            className="font-semibold"
-          >
-            {key.owner ? `${key.owner} · ` : ""}
-            {key.sectionName ? `Section ${key.sectionName} · ` : ""}
-            {key.programName} · Test {key.testNumber} · Class {key.classLevel}
+        {chosenKeyLine ? (
+          <p className="font-semibold">
+            {chosenKeyLine}
+            {checked.keys[0]
+              ? ` · ${checked.keys[0].programName} · Test ${checked.keys[0].testNumber} · Class ${checked.keys[0].classLevel}`
+              : ""}
           </p>
-        ))}
+        ) : (
+          checked.keys.map((key, index) => (
+            <p
+              key={`${key.owner ?? "platform"}:${key.sectionName ?? ""}:${key.programCode}:${key.classLevel}:${key.testNumber}:${index}`}
+              className="font-semibold"
+            >
+              {key.keyKind === "school" ? "School key" : "Platform"}
+              {key.owner && key.owner !== "Platform" ? ` · ${key.owner}` : ""}
+              {key.sectionName ? ` · Section ${key.sectionName}` : ""}
+              {` · ${key.programName} · Test ${key.testNumber} · Class ${key.classLevel}`}
+            </p>
+          ))
+        )}
       </div>
     ) : (
       <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-xs text-emerald-900">
@@ -493,7 +525,10 @@ export function ScanCamera({
             key={`${key.programCode}:${key.classLevel}:${key.testNumber}:${index}`}
             className="font-semibold"
           >
-            {key.programName} · Test {key.testNumber} · Class {key.classLevel}
+            {(key.keyKind === "school" || (key.owner && key.owner !== "Platform"))
+              ? "School key"
+              : "Platform"}
+            {` · ${key.programName} · Test ${key.testNumber} · Class ${key.classLevel}`}
           </p>
         ))}
       </div>
@@ -516,8 +551,8 @@ export function ScanCamera({
     form.append("file", file);
     if (testId.trim()) form.append("testId", testId.trim());
     if (examPattern) form.append("examPattern", examPattern);
-    if (selectedSchoolKey) form.append("schoolKeyId", selectedSchoolKey);
-    if (selectedProgramKey) form.append("answerKeyId", selectedProgramKey);
+    if (scanSchoolKeyId) form.append("schoolKeyId", scanSchoolKeyId);
+    if (scanAnswerKeyId) form.append("answerKeyId", scanAnswerKeyId);
     const roll = rollInput(forcedRoll ?? "");
     if (forcedName?.trim()) {
       form.append("rollNo", normalizeRollNo(roll));
@@ -696,8 +731,8 @@ export function ScanCamera({
         file,
         forcedTestId,
         examPattern,
-        selectedSchoolKey || undefined,
-        selectedProgramKey || undefined,
+        scanSchoolKeyId,
+        scanAnswerKeyId,
       );
       if (pageCount < 1) {
         toast.error("This PDF has no pages.");
@@ -758,8 +793,8 @@ export function ScanCamera({
           file,
           testId: testId.trim() || undefined,
           examPattern: examPattern || undefined,
-          schoolKeyId: selectedSchoolKey || undefined,
-          answerKeyId: selectedProgramKey || undefined,
+          schoolKeyId: scanSchoolKeyId,
+          answerKeyId: scanAnswerKeyId,
         })),
       );
     }

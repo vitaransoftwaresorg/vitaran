@@ -59,11 +59,7 @@ export function previewScan(
   },
 ) {
   const body = new FormData();
-  body.append("file", file);
-  // Walk-in with empty reg: always send rollNo (including "") so the API skips bubbles.
-  // Omit rollNo entirely on normal scans so the reader uses the printed bubbles.
-  if (identity?.studentName) body.append("rollNo", identity.rollNo ?? "");
-  else if (identity?.rollNo != null && identity.rollNo !== "") body.append("rollNo", identity.rollNo);
+  // Text before the file — multer can drop fields that follow the file part.
   if (identity?.testId) body.append("testId", identity.testId);
   if (identity?.examPattern) body.append("examPattern", identity.examPattern);
   if (identity?.schoolId) body.append("schoolId", identity.schoolId);
@@ -77,8 +73,20 @@ export function previewScan(
   if (identity?.upright) body.append("upright", "1");
   /** JSON `[[x, y] ×4]` (TL, TR, BR, BL, 0–1) from the phone document scanner. */
   if (identity?.corners) body.append("corners", identity.corners);
+  // Walk-in with empty reg: always send rollNo (including "") so the API skips bubbles.
+  // Omit rollNo entirely on normal scans so the reader uses the printed bubbles.
+  if (identity?.studentName) body.append("rollNo", identity.rollNo ?? "");
+  else if (identity?.rollNo != null && identity.rollNo !== "") body.append("rollNo", identity.rollNo);
+  body.append("file", file);
+  const query = new URLSearchParams();
+  if (identity?.testId) query.set("testId", identity.testId);
+  if (identity?.examPattern) query.set("examPattern", identity.examPattern);
+  if (identity?.schoolKeyId) query.set("schoolKeyId", identity.schoolKeyId);
+  if (identity?.answerKeyId) query.set("answerKeyId", identity.answerKeyId);
   const route = client(portal);
-  return route.api<ScanPreview>(route.preview, { method: "POST", body });
+  const search = query.toString();
+  const path = search ? `${route.preview}?${search}` : route.preview;
+  return route.api<ScanPreview>(path, { method: "POST", body });
 }
 
 export function commitScan(portal: ScanPortal, previewId: string, options?: { rollNo?: string }) {

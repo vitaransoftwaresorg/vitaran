@@ -26,11 +26,14 @@ const scanSelect = {
   school: { select: { id: true, name: true, code: true, type: true } },
   answerKey: {
     select: {
+      id: true,
       testNumber: true,
       classLevel: true,
       programCode: true,
       answers: true,
       keyTypeRanges: true,
+      schoolId: true,
+      school: { select: { id: true, name: true } },
     },
   },
 } satisfies Prisma.OmScanSelect;
