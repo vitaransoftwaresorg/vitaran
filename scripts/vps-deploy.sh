@@ -29,17 +29,21 @@ if [ ! -f frontend/.env.production ] || [ ! -f backend/.env ]; then
 fi
 
 # Avoid npm ENOTEMPTY races on this host by replacing node_modules atomically.
+# Rename beside the app. Moving to /tmp crosses filesystems, so mv copies every
+# file and then unlinks the source; those unlinks fail once a second deploy
+# (or the same walk) has already removed the path.
 fresh_npm_ci() {
   local dir="$1"
   local stamp bak
   stamp="$(date +%s)-$$"
-  bak="/tmp/vitaran-nm-${dir##*/}-${stamp}.bak"
+  bak="node_modules.bak-${stamp}"
   cd "$dir"
   if [ -d node_modules ]; then
-    mv node_modules "$bak" || true
+    rm -rf "$bak"
+    mv node_modules "$bak"
   fi
   npm ci
-  rm -rf "$bak" >/dev/null 2>&1 || true
+  rm -rf "$bak"
   cd "$ROOT"
 }
 
