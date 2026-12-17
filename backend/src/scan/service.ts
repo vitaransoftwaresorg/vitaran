@@ -72,11 +72,6 @@ import {
   scanPatternFitsClass,
   type ExamPattern,
 } from "./exam-pattern.js";
-import {
-  findPlatformKeyFor,
-  mergePlatformAndSchoolKey,
-  scoringKeyForStored,
-} from "./key-merge.js";
 import { evaluatedImage, scoreWithKey, scoringFingerprint } from "./regrade.js";
 import * as scanRepository from "./repository.js";
 import { sheetFlags, type SheetScore } from "./score.js";
@@ -137,7 +132,7 @@ type PdfBatch = {
   /** Exam pattern for every page in this PDF batch. */
   examPattern: ExamPattern;
   /**
-   * Admin-only: school answer key to merge over the platform key.
+   * Admin-only: school answer key to score with, using only that key.
    * Empty / omitted → platform key only (even if school keys exist).
    */
   schoolKeyId?: string | null;
@@ -571,7 +566,7 @@ function keyVisibleTo(key: ScanKey, school: ScanSchool) {
 }
 
 type ResolveKeyOptions = {
-  /** Admin picker: merge a regular School Keys override over the platform key. */
+  /** Admin picker: score with a regular School Keys override as its own key. */
   schoolKeyId?: string;
   /** Admin picker: exact platform/program key when several share the test ID. */
   answerKeyId?: string;
@@ -596,7 +591,7 @@ async function loadSelectedSchoolKey(schoolKeyId: string, testId: string) {
   if (schoolKey.testId?.trim().toUpperCase() !== testId.trim().toUpperCase()) {
     throw new AppError(422, "Selected school answer key does not match this test ID.");
   }
-  return withPlatformMerge(schoolKey);
+  return schoolKey;
 }
 
 async function loadSelectedAnswerKey(answerKeyId: string, testId: string) {
@@ -607,18 +602,7 @@ async function loadSelectedAnswerKey(answerKeyId: string, testId: string) {
   if (key.testId?.trim().toUpperCase() !== testId.trim().toUpperCase()) {
     throw new AppError(422, "Selected answer key does not match this test ID.");
   }
-  return key.schoolId ? withPlatformMerge(key) : key;
-}
-
-/**
- * School / teacher auto-pick and admin picker: school answers overlay platform.
- * If there is no platform key (e.g. customized-only), use the school key as-is.
- */
-async function withPlatformMerge(key: ScanKey): Promise<ScanKey> {
-  if (!key.schoolId) return key;
-  const platform = await findPlatformKeyFor(key);
-  if (!platform || !keyHasAnswers(platform)) return key;
-  return mergePlatformAndSchoolKey(platform, key);
+  return key;
 }
 
 /** The key must be for the student's class and program as stored in the database. */
@@ -702,9 +686,9 @@ async function resolveKey(
           `Test ID ${testId} belongs to a different program than ${who}.`,
         );
       }
-      // School/teacher: auto-use school key when present (merged); never show a picker.
+      // School/teacher: auto-use school key when present; never show a picker.
       // Customized school keys are primary for that school — no platform/school picker.
-      return { key: await withPlatformMerge(match[0]!), school };
+      return { key: match[0]!, school };
     } catch (error) {
       lastError = error;
       if (!(error instanceof AppError) || error.statusCode >= 500) throw error;
@@ -738,7 +722,7 @@ async function resolveWalkInKey(
   if (visible.length === 0) {
     throw new AppError(404, `No answer key for test ID ${testId} at ${school.name}`);
   }
-  return withPlatformMerge(visible[0]!);
+  return visible[0]!;
 }
 
 /** Section label for a sheet-only walk-in (never creates a roster student). */
@@ -2627,21 +2611,20 @@ export async function commitScans(context: ScanContext, previewIds: string[]) {
 async function useCurrentKey(row: Pending) {
   const stored = await answerKeyRepository.findAnswerKeyById(row.key.id);
   if (!stored) throw new AppError(410, "This answer key was removed. Scan again.");
-  const current = await scoringKeyForStored(stored);
-  if (scoringFingerprint(current) === scoringFingerprint(row.key)) return;
+  if (scoringFingerprint(stored) === scoringFingerprint(row.key)) return;
   const readFlags = row.flags.filter((flag) => flag.reason !== "Un-attempted");
   if (row.bubbles) {
     const sheet = await loadPendingImage(row.diskDir, "sheet");
-    const { score, image } = await evaluatedImage(sheet, row.bubbles, row.answers, current, {
+    const { score, image } = await evaluatedImage(sheet, row.bubbles, row.answers, stored, {
       examPattern: row.examPattern,
     });
     row.score = score;
     await replacePendingPreview(row.diskDir, image);
   } else {
-    row.score = scoreWithKey(row.answers, current, { examPattern: row.examPattern });
+    row.score = scoreWithKey(row.answers, stored, { examPattern: row.examPattern });
   }
   row.flags = sheetFlags(row.score, readFlags);
-  row.key = { ...row.key, ...current };
+  row.key = { ...row.key, ...stored };
 }
 
 async function saveScan(

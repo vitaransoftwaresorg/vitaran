@@ -4,7 +4,7 @@ export type ScanQueueItem = {
   file: File;
   testId?: string;
   examPattern?: string;
-  /** Admin: school answer key merged over platform. */
+  /** Admin: school answer key used on its own for this scan. */
   schoolKeyId?: string;
   /** Admin: platform/program key when the same test ID spans multiple programs. */
   answerKeyId?: string;

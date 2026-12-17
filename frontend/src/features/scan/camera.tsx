@@ -454,8 +454,8 @@ export function ScanCamera({
           </SelectContent>
         </Select>
         <p className="text-[11px] text-neutral-500">
-          Only shown because this test ID has a school key. Platform key first; a school key
-          fills only its answers, other subjects stay on the platform key.
+          Only shown because this test ID has a school key. Each key is scored on its own
+          answers and question count.
         </p>
       </div>
     );

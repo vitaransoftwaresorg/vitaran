@@ -7,7 +7,6 @@ import { logger } from "../utils/logger.js";
 import { asRgba } from "../utils/omr-geometry.js";
 import { readAnswerBubbles, type BubbleMap } from "./detect.js";
 import { getObject, replaceObject } from "../services/object-storage.js";
-import { scoringKeyForStored } from "./key-merge.js";
 import { markedSheetPreview } from "./marked-preview.js";
 import * as scanRepository from "./repository.js";
 import {
@@ -256,9 +255,8 @@ export function regradeScansForKey(answerKeyId: string) {
 }
 
 async function regradeOnce(answerKeyId: string) {
-  const stored = await answerKeyRepository.findAnswerKeyById(answerKeyId);
-  if (!stored) return;
-  const key = await scoringKeyForStored(stored);
+  const key = await answerKeyRepository.findAnswerKeyById(answerKeyId);
+  if (!key) return;
   const evaluatedTestId = key.testId?.trim() || "";
   if (evaluatedTestId) {
     bindKeyTestId(answerKeyId, evaluatedTestId);
