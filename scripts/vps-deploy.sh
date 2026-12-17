@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Production deploy on the VPS (called by the local deploy agent / manual SSH).
+# Production deploy on the VPS (called by the pull-agent timer / manual SSH).
 # Safe for a live app: migrate deploy only, no reset/seed, no teacher-resource re-import.
 set -euo pipefail
 
