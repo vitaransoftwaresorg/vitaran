@@ -892,7 +892,24 @@ export function ClassResultsBoard({
                       />
                     </TableCell>
                     <TableCell className="px-1.5 py-1 text-center">
-                      <OmrCell scan={showOmr ? scanByRowKey.get(row.key) : undefined} />
+                      <OmrCell
+                        scan={showOmr ? scanByRowKey.get(row.key) : undefined}
+                        assign={
+                          needsAssign && rowSet
+                            ? {
+                                resultSetId: rowSet.id,
+                                classLevel: path.classLevel,
+                                sourceRoll,
+                                sourceName,
+                                sourceMatchIndex,
+                                emptyTargets: emptyTargets.filter(
+                                  (student) =>
+                                    !rowSet.program || student.programCode === rowSet.program,
+                                ),
+                              }
+                            : undefined
+                        }
+                      />
                     </TableCell>
                     {setsAtClass.length > 0 ? (
                       <TableCell className="px-1.5 py-1 text-center">

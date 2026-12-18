@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import type { ScanPortal } from "@/services/scans";
 import type { ClassScan, OmScan } from "@/types/scan";
 import { formatMarks } from "@/types/scan";
+import { AssignWalkInRollButton, type AssignWalkInRollProps } from "./assign-walk-in-roll";
 import { RESULTS_PATH } from "./constants";
 
 /* eslint-disable @next/next/no-img-element -- authenticated proxy route, not a static asset */
@@ -137,15 +138,19 @@ export function OmrCell({
   scan,
   basePath = RESULTS_PATH,
   viewOnly = false,
+  assign,
 }: {
   scan: ClassScan | undefined;
   /** The portal's results section. */
   basePath?: string;
   /** Profile tables: one View OMR control (dialog still has evaluated + original). */
   viewOnly?: boolean;
+  /** Name-saved rows: same Assign control as the results table, inside View OMR. */
+  assign?: Omit<AssignWalkInRollProps, "portalContainer" | "onAssigned" | "className">;
 }) {
   const [kind, setKind] = useState<OmrKind>("preview");
   const [open, setOpen] = useState(false);
+  const assignPortalRef = useRef<HTMLDivElement>(null);
   /** Mobile: one pane at a time — side-by-side grid leaves Answer key at 0 height. */
   const [mobilePane, setMobilePane] = useState<"omr" | "key">("omr");
   const [detail, setDetail] = useState<OmScan | null>(null);
@@ -239,6 +244,14 @@ export function OmrCell({
                   </button>
                 ))}
               </div>
+              {assign ? (
+                <AssignWalkInRollButton
+                  {...assign}
+                  portalContainer={assignPortalRef}
+                  onAssigned={() => setOpen(false)}
+                  className="rounded-lg px-2.5 text-xs"
+                />
+              ) : null}
               <a
                 href={omrImageHref(scan.id, kind, true, basePath)}
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-neutral-200 px-2.5 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
@@ -334,6 +347,7 @@ export function OmrCell({
                 ) : null}
               </aside>
             </div>
+            <div ref={assignPortalRef} />
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>

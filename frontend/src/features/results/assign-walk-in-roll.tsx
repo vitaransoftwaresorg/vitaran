@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { Link2, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import type { Student } from "@/types/student";
 import { assignWalkInResultAction } from "./actions";
 
-type AssignWalkInRollProps = {
+export type AssignWalkInRollProps = {
   resultSetId: string;
   classLevel: number;
   sourceRoll: string;
@@ -29,6 +29,11 @@ type AssignWalkInRollProps = {
   sourceMatchIndex: number;
   /** Roster students in this class whose marks for this test are empty. */
   emptyTargets: Student[];
+  /** Portal into an open dialog (View OMR) so this picker is not marked inert. */
+  portalContainer?: RefObject<HTMLElement | null>;
+  /** Called after marks move onto the chosen registration. */
+  onAssigned?: () => void;
+  className?: string;
 };
 
 export function AssignWalkInRollButton({
@@ -38,6 +43,9 @@ export function AssignWalkInRollButton({
   sourceName,
   sourceMatchIndex,
   emptyTargets,
+  portalContainer,
+  onAssigned,
+  className,
 }: AssignWalkInRollProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -80,6 +88,7 @@ export function AssignWalkInRollButton({
       setOpen(false);
       setTargetRoll(null);
       setQuery("");
+      onAssigned?.();
       router.refresh();
     });
   }
@@ -90,7 +99,7 @@ export function AssignWalkInRollButton({
         type="button"
         variant="outline"
         size="sm"
-        className="h-8 gap-1.5"
+        className={cn("h-8 gap-1.5", className)}
         disabled
         title="No empty registration numbers in this class"
       >
@@ -106,7 +115,7 @@ export function AssignWalkInRollButton({
         type="button"
         variant="outline"
         size="sm"
-        className="h-8 gap-1.5"
+        className={cn("h-8 gap-1.5", className)}
         onClick={openDialog}
       >
         <Link2 className="size-3.5" />
@@ -114,7 +123,11 @@ export function AssignWalkInRollButton({
       </Button>
 
       <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
-        <AlertDialogContent className="sm:max-w-md">
+        <AlertDialogContent
+          className={cn("sm:max-w-md", portalContainer && "z-[80]")}
+          container={portalContainer}
+          overlayClassName={portalContainer ? "z-[80]" : undefined}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>Assign registration number</AlertDialogTitle>
             <AlertDialogDescription>
