@@ -38,6 +38,8 @@ export type SectionDto = {
   year: number;
   studentCount: number;
   examPattern: string;
+  /** This section's subject access (empty on legacy rows → use the program×class offering). */
+  subjects: string[];
   classTeacher: {
     id: string;
     teacherId: string;
@@ -89,6 +91,7 @@ function toSectionDto(
     year: row.program.year,
     studentCount: row.studentCount,
     examPattern: row.examPattern || (row.classLevel <= 5 ? "MS" : "MPCB"),
+    subjects: row.subjects,
     classTeacher: row.classTeacher
       ? {
           id: row.classTeacher.id,
@@ -135,6 +138,30 @@ async function assertProgramOfferedForClass(
   }
 
   return school;
+}
+
+type SchoolWithOfferings = NonNullable<Awaited<ReturnType<typeof schoolRepository.findSchoolById>>>;
+
+function offeringSubjects(school: SchoolWithOfferings, programId: string, classLevel: number) {
+  return (
+    school.schoolPrograms
+      .find((row) => row.programId === programId)
+      ?.classes.find((cls) => cls.classLevel === classLevel)?.subjects ?? []
+  );
+}
+
+/**
+ * Sections pick their own subjects; the program×class offering (content access, teacher
+ * assignments) stays the union so one section's edit never removes a sibling's subjects.
+ */
+async function syncOfferingSubjects(schoolId: string, programId: string, classLevel: number) {
+  const sections = (await sectionRepository.listSectionsBySchool(schoolId)).filter(
+    (row) => row.programId === programId && row.classLevel === classLevel,
+  );
+  const union = [...new Set(sections.flatMap((row) => row.subjects))];
+  if (union.length === 0) return;
+  await sectionRepository.setOfferingClassSubjects(schoolId, programId, classLevel, union);
+  await teacherRepository.pruneAssignmentsOutsideSchoolOfferings(schoolId);
 }
 
 async function assertClassTeacher(
@@ -208,7 +235,7 @@ export async function listClassOrganization(schoolId: string): Promise<ClassOrga
 }
 
 export async function createSection(schoolId: string, input: CreateSectionInput) {
-  await assertProgramOfferedForClass(schoolId, input.programId, input.classLevel);
+  const school = await assertProgramOfferedForClass(schoolId, input.programId, input.classLevel);
 
   // Blank name → Section A (classes without other sections default to A).
   const sectionName = input.name?.trim() || DEFAULT_SECTION_NAME;
@@ -264,6 +291,7 @@ export async function createSection(schoolId: string, input: CreateSectionInput)
         examPattern:
           existingWhole.examPattern ||
           (existingWhole.classLevel <= 5 ? "MS" : "MPCB"),
+        subjects: offeringSubjects(school, existingWhole.programId, existingWhole.classLevel),
         classTeacherId: null,
       });
       await studentRepository.assignWholeClassStudentsToSection(
@@ -294,8 +322,12 @@ export async function createSection(schoolId: string, input: CreateSectionInput)
       input.examPattern ??
       existingWhole?.examPattern ??
       (input.classLevel <= 5 ? "MS" : "MPCB"),
+    subjects: input.subjects?.length
+      ? input.subjects
+      : offeringSubjects(school, input.programId, input.classLevel),
     classTeacherId,
   });
+  await syncOfferingSubjects(schoolId, input.programId, input.classLevel);
 
   await studentRepository.assignWholeClassStudentsToSection(
     schoolId,
@@ -325,8 +357,14 @@ export async function updateSection(schoolId: string, id: string, input: UpdateS
   const nextName = input.name ?? existing.name;
   const nextProgramId = input.programId ?? existing.programId;
 
+  const programChanged = nextProgramId !== existing.programId;
+  let subjects = input.subjects;
   if (input.programId) {
-    await assertProgramOfferedForClass(schoolId, nextProgramId, nextClassLevel);
+    const school = await assertProgramOfferedForClass(schoolId, nextProgramId, nextClassLevel);
+    // Moving to another program without a subject pick → that program's class subjects.
+    if (programChanged && !subjects?.length) {
+      subjects = offeringSubjects(school, nextProgramId, nextClassLevel);
+    }
   }
 
   if (input.name && input.name !== existing.name) {
@@ -356,8 +394,15 @@ export async function updateSection(schoolId: string, id: string, input: UpdateS
     programId: input.programId,
     studentCount: input.studentCount,
     examPattern: input.examPattern,
+    ...(subjects?.length ? { subjects } : {}),
     ...(classTeacherId !== undefined ? { classTeacherId } : {}),
   });
+  if (subjects?.length || programChanged) {
+    await syncOfferingSubjects(schoolId, nextProgramId, nextClassLevel);
+    if (programChanged) {
+      await syncOfferingSubjects(schoolId, existing.programId, nextClassLevel);
+    }
+  }
 
   if (input.applyTeacherToClass && classTeacherId) {
     await sectionRepository.applyTeacherToClassLevel(schoolId, nextClassLevel, classTeacherId);
@@ -433,6 +478,9 @@ export async function deleteSection(schoolId: string, id: string) {
   }
 
   await sectionRepository.deleteSection(id);
+  if (siblingsLeft) {
+    await syncOfferingSubjects(schoolId, existing.programId, existing.classLevel);
+  }
   notifyContentChanged({ kind: KIND, schoolId });
   notifyContentChanged({ kind: "students", schoolId });
 }

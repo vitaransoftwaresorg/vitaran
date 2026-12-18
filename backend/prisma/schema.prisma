@@ -337,6 +337,8 @@ model SchoolSection {
   studentCount   Int             @map("student_count") @db.SmallInt
   /// OMR subject pattern: primary MATH|SCI|MS · secondary MPCB|PCB|MPC.
   examPattern    String          @default("MPCB") @map("exam_pattern") @db.VarChar(8)
+  /// Subject access for this section only; the program×class offering is the union of its sections.
+  subjects       String[]        @default([])
   classTeacherId String?         @map("class_teacher_id") @db.Uuid
   school         School          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   program        LearningProgram @relation(fields: [programId], references: [id], onDelete: Restrict)

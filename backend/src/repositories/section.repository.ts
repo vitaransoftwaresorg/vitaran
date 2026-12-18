@@ -39,6 +39,7 @@ export function createSection(data: {
   programId: string;
   studentCount: number;
   examPattern?: string;
+  subjects?: string[];
   classTeacherId?: string | null;
 }) {
   return prisma.schoolSection.create({
@@ -49,6 +50,7 @@ export function createSection(data: {
       programId: data.programId,
       studentCount: data.studentCount,
       examPattern: data.examPattern ?? "MPCB",
+      subjects: data.subjects ?? [],
       classTeacherId: data.classTeacherId ?? null,
     },
     include: sectionInclude,
@@ -62,6 +64,7 @@ export function updateSection(
     programId?: string;
     studentCount?: number;
     examPattern?: string;
+    subjects?: string[];
     classTeacherId?: string | null;
   },
 ) {
@@ -69,6 +72,19 @@ export function updateSection(
     where: { id },
     data,
     include: sectionInclude,
+  });
+}
+
+/** Program×class offering subjects (school Programs & classes) for one class level. */
+export function setOfferingClassSubjects(
+  schoolId: string,
+  programId: string,
+  classLevel: number,
+  subjects: string[],
+) {
+  return prisma.schoolProgramClass.updateMany({
+    where: { classLevel, schoolProgram: { schoolId, programId } },
+    data: { subjects },
   });
 }
 

@@ -1,3 +1,4 @@
+import type { Subject } from "./school";
 import type { TeacherStatus } from "./teacher";
 
 export type SectionClassTeacher = {
@@ -30,6 +31,8 @@ export type SchoolSection = {
   year: number;
   studentCount: number;
   examPattern: ExamPattern | string;
+  /** This section's subject access; empty on legacy rows → program×class offering. */
+  subjects?: Subject[];
   classTeacher: SectionClassTeacher | null;
   createdAt: string;
   updatedAt: string;
@@ -69,6 +72,8 @@ export type SectionInput = {
   studentCount?: number;
   /** OMR subject pattern for this class/section — required when creating. */
   examPattern: ExamPattern;
+  /** Subject access for this section only — sibling sections keep their own. */
+  subjects?: Subject[];
   classTeacherId?: string | null;
   applyTeacherToClass?: boolean;
 };

@@ -55,6 +55,8 @@ export type ClassTeacherSectionDto = {
   programId: string;
   programCode: string;
   programName: string;
+  /** Section subject access (sections only; empty → program×class offering). */
+  subjects?: string[];
 };
 
 export type TeacherAccountDto = {
@@ -150,6 +152,7 @@ export function toTeacherAccountDto(teacher: TeacherRecord): TeacherAccountDto {
         programId: row.programId,
         programCode: row.program.code,
         programName: row.program.name,
+        subjects: row.subjects,
       })),
     ],
     school: {

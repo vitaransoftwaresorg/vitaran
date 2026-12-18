@@ -402,6 +402,7 @@ async function applyPendingClassChanges(
       programId,
       studentCount: row.studentCount ?? 5000,
       examPattern: row.examPattern,
+      ...(row.subjects?.length ? { subjects: row.subjects } : {}),
     });
   }
 }
