@@ -13,7 +13,11 @@ import * as schoolRepository from "../repositories/school.repository.js";
 import * as teacherRepository from "../repositories/teacher.repository.js";
 import * as sectionRepository from "../repositories/section.repository.js";
 import * as studentRepository from "../repositories/student.repository.js";
-import { flushOmrPeerRankRefresh, recordOmrResult } from "../services/result.service.js";
+import {
+  flushOmrPeerRankRefresh,
+  rebindOrphanScansForMarkedRolls,
+  recordOmrResult,
+} from "../services/result.service.js";
 import * as studentService from "../services/student.service.js";
 import { AppError } from "../utils/app-error.js";
 
@@ -2804,7 +2808,14 @@ function scopedSchoolId(context: ScanContext, schoolId: string) {
 }
 
 export async function listClassScans(context: ScanContext, filter: scanRepository.ClassScanFilter) {
-  const rows = await scanRepository.findClassScans({ ...filter, schoolId: scopedSchoolId(context, filter.schoolId) });
+  const schoolId = scopedSchoolId(context, filter.schoolId);
+  // Assigned rows keep marks on the roster roll; put a leftover blank/wrong-roll OMR back on that roll.
+  await rebindOrphanScansForMarkedRolls({
+    schoolId,
+    testNumber: filter.testNumber,
+    classLevel: filter.classLevel,
+  });
+  const rows = await scanRepository.findClassScans({ ...filter, schoolId });
   return rows.map((row) => ({ ...row, updatedAt: row.updatedAt.toISOString() }));
 }
 

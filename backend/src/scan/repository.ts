@@ -199,7 +199,7 @@ export function updateScanScore(id: string, data: Prisma.OmScanUncheckedUpdateIn
 /** Rebind a saved OMR (usually blank / name-only) onto a roster registration. */
 export function rebindScanRoll(
   id: string,
-  data: { rollNo: string; studentId: string; studentName: string },
+  data: { rollNo: string; studentId: string; studentName: string; sectionName?: string | null },
 ) {
   return prisma.omScan.update({
     where: { id },
@@ -207,8 +207,44 @@ export function rebindScanRoll(
       rollNo: data.rollNo,
       studentId: data.studentId,
       studentName: data.studentName,
+      ...(data.sectionName !== undefined ? { sectionName: data.sectionName } : {}),
     },
     select: { id: true },
+  });
+}
+
+/** Identity fields needed to assign a displayed OMR onto a roster registration. */
+export function findScanForAssign(id: string) {
+  return prisma.omScan.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      schoolId: true,
+      classLevel: true,
+      rollNo: true,
+      studentName: true,
+      studentId: true,
+      testId: true,
+      answerKey: { select: { testNumber: true } },
+    },
+  });
+}
+
+/** Another saved OMR already sitting on this registration for the same test. */
+export function findScanOnRoll(filter: {
+  schoolId: string;
+  rollNo: string;
+  testId: string;
+  classLevel: number;
+}) {
+  return prisma.omScan.findFirst({
+    where: {
+      schoolId: filter.schoolId,
+      rollNo: { equals: filter.rollNo, mode: "insensitive" },
+      testId: filter.testId,
+      classLevel: filter.classLevel,
+    },
+    select: { id: true, rollNo: true },
   });
 }
 

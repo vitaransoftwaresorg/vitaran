@@ -39,6 +39,7 @@ export async function assignWalkInResultAction(
     sourceName: string;
     sourceMatchIndex?: number;
     targetRoll: string;
+    scanId?: string;
   },
 ) {
   try {

@@ -670,16 +670,7 @@ function buildCardSvg(data: RankCardData, schoolBadge: boolean, titleFont: Font 
     );
   });
 
-  // Signatures — more gap between teacher and principal, clear of the remark box.
-  const signCenters = [210, W - 210];
-  const signHalf = 150;
-  ["Class Teacher", "Principal"].forEach((value, index) => {
-    const x = signCenters[index]!;
-    parts.push(
-      `<line x1="${x - signHalf}" y1="${signY}" x2="${x + signHalf}" y2="${signY}" stroke="#bfb592" stroke-width="1.5"/>`,
-    );
-    parts.push(text(x, signY + 32, value, 20, { color: MUTED, weight: 600, anchor: "middle", spacing: 1 }));
-  });
+  parts.push(signatureRow(signY));
   parts.push(`<path d="M40 ${footY} H${W - 40} V${H - 62} a22 22 0 0 1 -22 22 H62 a22 22 0 0 1 -22 -22 Z" fill="url(#band)"/>`);
   parts.push(`<line x1="40" y1="${footY}" x2="${W - 40}" y2="${footY}" stroke="url(#gold)" stroke-width="2"/>`);
   parts.push(
@@ -885,6 +876,22 @@ function fourStats(
     .join("");
 }
 
+/** Class Teacher left, Principal center, Parent right. */
+function signatureRow(signY: number) {
+  const labels = ["Class Teacher", "Principal", "Parent"];
+  const centers = [248, W / 2, W - 248];
+  const signHalf = 118;
+  return labels
+    .map((value, index) => {
+      const x = centers[index]!;
+      return [
+        `<line x1="${x - signHalf}" y1="${signY}" x2="${x + signHalf}" y2="${signY}" stroke="#bfb592" stroke-width="1.5"/>`,
+        text(x, signY + 32, value, 18, { color: MUTED, weight: 600, anchor: "middle", spacing: 0.6 }),
+      ].join("");
+    })
+    .join("");
+}
+
 function cardFooter(label: string, remarkCopy: string, contentEnd: number) {
   const parts: string[] = [];
   const remarkSize = 22;
@@ -904,12 +911,7 @@ function cardFooter(label: string, remarkCopy: string, contentEnd: number) {
   remarkLines.forEach((line, index) => {
     parts.push(text(remarkLeft, remarkY + 64 + index * (remarkSize + 10), line, remarkSize, { color: NAVY, italic: true }));
   });
-  const signCenters = [210, W - 210];
-  ["Class Teacher", "Principal"].forEach((value, index) => {
-    const x = signCenters[index]!;
-    parts.push(`<line x1="${x - 150}" y1="${signY}" x2="${x + 150}" y2="${signY}" stroke="#bfb592" stroke-width="1.5"/>`);
-    parts.push(text(x, signY + 32, value, 20, { color: MUTED, weight: 600, anchor: "middle", spacing: 1 }));
-  });
+  parts.push(signatureRow(signY));
   parts.push(`<path d="M40 ${footY} H${W - 40} V${H - 62} a22 22 0 0 1 -22 22 H62 a22 22 0 0 1 -22 -22 Z" fill="url(#band)"/>`);
   parts.push(`<line x1="40" y1="${footY}" x2="${W - 40}" y2="${footY}" stroke="url(#gold)" stroke-width="2"/>`);
   parts.push(

@@ -988,9 +988,198 @@ function rowHasMarks(row: CellValue[], roles: ReturnType<typeof columnRole>[]) {
   );
 }
 
+type ClassScanMatch = {
+  id: string;
+  rollNo: string;
+  studentName: string;
+  updatedAt: Date;
+};
+
+/** Same identity rules as the results OMR column: folded roll, or blank roll + folded name. */
+async function findScanForWalkInAssign(filter: {
+  schoolId: string;
+  testNumber: number;
+  classLevel: number;
+  sourceRoll: string;
+  sourceName: string;
+  matchIndex: number;
+}): Promise<ClassScanMatch | undefined> {
+  const scans = await scanRepository.findClassScans({
+    schoolId: filter.schoolId,
+    testNumber: filter.testNumber,
+    classLevel: filter.classLevel,
+  });
+  const newestFirst = scans.slice().sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  const sourceName = foldName(filter.sourceName);
+  const byRoll = filter.sourceRoll
+    ? newestFirst.filter((scan) => foldRoll(scan.rollNo) === filter.sourceRoll)
+    : [];
+  const byBlankName = newestFirst.filter(
+    (scan) => !foldRoll(scan.rollNo) && foldName(scan.studentName) === sourceName,
+  );
+  const matches = byRoll.length > 0 ? byRoll : byBlankName;
+  return matches[filter.matchIndex] ?? matches[0];
+}
+
+/**
+ * After Assign, a roster roll can already have marks while its OMR still has the
+ * old blank/wrong roll. Rebind that orphan scan so View OMR and rank cards find it.
+ * Only runs when the sheet already stores marks on the roster registration.
+ */
+export async function rebindOrphanScansForMarkedRolls(filter: {
+  schoolId: string;
+  testNumber: number;
+  classLevel: number;
+}) {
+  const roster = (
+    await studentRepository.listSchoolRoster(filter.schoolId, { classLevel: filter.classLevel })
+  ).filter((student) => foldRoll(student.rollNo));
+  if (roster.length === 0) return;
+
+  const rosterByRoll = new Map(roster.map((student) => [foldRoll(student.rollNo), student]));
+  const sheets = await resultRepository.listSheetsForTestClass(filter.testNumber, filter.classLevel);
+  const markedRolls = new Set<string>();
+  const totalsByRoll = new Map<string, number>();
+  for (const sheet of sheets) {
+    if (sheet.resultSet.schoolId !== filter.schoolId) continue;
+    const columns = (sheet.columns as string[]) ?? [];
+    const roles = columns.map(columnRole);
+    const rollCol = roles.indexOf("roll");
+    const totalCol = roles.indexOf("total");
+    if (rollCol < 0) continue;
+    for (const row of sheet.rows) {
+      const values = row.values as CellValue[];
+      const roll = foldRoll(values[rollCol]);
+      if (roll && rosterByRoll.has(roll) && rowHasMarks(values, roles)) {
+        markedRolls.add(roll);
+        const total = totalCol >= 0 ? numberCell(values[totalCol]) : null;
+        if (total != null) totalsByRoll.set(roll, total);
+      }
+    }
+  }
+  if (markedRolls.size === 0) return;
+
+  const scans = await scanRepository.findClassScans({
+    schoolId: filter.schoolId,
+    testNumber: filter.testNumber,
+    classLevel: filter.classLevel,
+  });
+  const boundRolls = new Set(scans.map((scan) => foldRoll(scan.rollNo)).filter(Boolean));
+  const missing = [...markedRolls].filter((roll) => !boundRolls.has(roll));
+  if (missing.length === 0) return;
+
+  const orphans = scans.filter((scan) => {
+    const roll = foldRoll(scan.rollNo);
+    return !roll || !rosterByRoll.has(roll);
+  });
+  if (orphans.length === 0) return;
+
+  const used = new Set<string>();
+  for (const roll of missing) {
+    const student = rosterByRoll.get(roll);
+    if (!student) continue;
+    const name = foldName(student.name);
+    const unused = orphans.filter((scan) => !used.has(scan.id));
+    const named = unused.filter((scan) => foldName(scan.studentName) === name);
+    const total = totalsByRoll.get(roll);
+    const byTotal =
+      total == null
+        ? []
+        : unused.filter((scan) => Math.abs(scan.total - total) < 0.001);
+    const pick =
+      named.length === 1
+        ? named[0]
+        : byTotal.length === 1
+          ? byTotal[0]
+          : missing.length === 1 && unused.length === 1
+            ? unused[0]
+            : undefined;
+    if (!pick) continue;
+    used.add(pick.id);
+    try {
+      await scanRepository.rebindScanRoll(pick.id, {
+        rollNo: student.rollNo,
+        studentId: student.id,
+        studentName: student.name,
+        sectionName: student.section?.name ?? null,
+      });
+      boundRolls.add(roll);
+    } catch (error) {
+      logger.warn({ err: error, scanId: pick.id, roll }, "Could not rebind OMR after Assign");
+    }
+  }
+}
+
+type AssignableScan = {
+  id: string;
+  rollNo: string;
+  studentName: string;
+  testId: string;
+  classLevel: number;
+};
+
+function scanBelongsToWalkIn(
+  scan: { rollNo: string; studentName: string },
+  sourceRoll: string,
+  sourceName: string,
+) {
+  const scanRoll = foldRoll(scan.rollNo);
+  if (sourceRoll) return scanRoll === sourceRoll;
+  return !scanRoll && foldName(scan.studentName) === foldName(sourceName);
+}
+
+/** Prefer the OMR the results table showed; otherwise use the same roll/name match. */
+async function resolveScanForWalkInAssign(filter: {
+  schoolId: string;
+  testNumber: number;
+  classLevel: number;
+  sourceRoll: string;
+  sourceName: string;
+  matchIndex: number;
+  scanId?: string;
+}): Promise<AssignableScan | undefined> {
+  if (filter.scanId) {
+    const scan = await scanRepository.findScanForAssign(filter.scanId);
+    if (!scan || scan.schoolId !== filter.schoolId) {
+      throw new AppError(404, "Saved OMR for this name-saved row was not found");
+    }
+    if (scan.classLevel !== filter.classLevel) {
+      throw new AppError(400, "That OMR is not from this class");
+    }
+    if (scan.answerKey.testNumber !== filter.testNumber) {
+      throw new AppError(400, "That OMR is not from this test");
+    }
+    if (!scanBelongsToWalkIn(scan, filter.sourceRoll, filter.sourceName)) {
+      throw new AppError(400, "That OMR does not belong to this name-saved row");
+    }
+    return scan;
+  }
+
+  const matched = await findScanForWalkInAssign(filter);
+  if (!matched) return undefined;
+  const scan = await scanRepository.findScanForAssign(matched.id);
+  return scan ?? undefined;
+}
+
+async function assertTargetRollHasNoOmr(scan: AssignableScan, targetRoll: string, schoolId: string) {
+  if (foldRoll(scan.rollNo) === foldRoll(targetRoll)) return;
+  const occupied = await scanRepository.findScanOnRoll({
+    schoolId,
+    rollNo: targetRoll,
+    testId: scan.testId,
+    classLevel: scan.classLevel,
+  });
+  if (occupied && occupied.id !== scan.id) {
+    throw new AppError(
+      409,
+      `Registration ${targetRoll} already has a saved OMR for this test. Clear it first, or pick another registration.`,
+    );
+  }
+}
+
 /**
  * Move a name-saved / walk-in result onto a roster registration that has no marks yet.
- * Deletes the name-saved row and rebinds any matching blank OMR scan.
+ * Deletes the name-saved row and rebinds the saved OMR onto that registration.
  */
 export async function assignWalkInResult(
   params: ResultSheetParams,
@@ -1054,6 +1243,19 @@ export async function assignWalkInResult(
     );
   }
 
+  const scan = await resolveScanForWalkInAssign({
+    schoolId: resultSet.school.id,
+    testNumber: resultSet.testNumber,
+    classLevel: params.classLevel,
+    sourceRoll,
+    sourceName: input.sourceName,
+    matchIndex: input.sourceMatchIndex,
+    scanId: input.scanId,
+  });
+  if (scan) {
+    await assertTargetRollHasNoOmr(scan, target.rollNo, resultSet.school.id);
+  }
+
   const assigned: CellValue[] = columns.map((_, index) => match.row[index] ?? null);
   roles.forEach((role, index) => {
     const value = identityCell(role, {
@@ -1112,33 +1314,31 @@ export async function assignWalkInResult(
     sheet.fileName,
   );
 
-  // Prefer program-scoped lookup; fall back without program if the sheet was
-  // saved under a different key/program path for the same test number.
-  let scans = await scanRepository.findClassScansForRebind({
+  // Results attach a registered student's OMR by roll only. Rebind the scan onto
+  // the chosen registration, or View OMR and rank-card counts disappear.
+  if (scan) {
+    try {
+      await scanRepository.rebindScanRoll(scan.id, {
+        rollNo: target.rollNo,
+        studentId: target.id,
+        studentName: target.name,
+        sectionName: target.section?.name ?? null,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new AppError(
+          409,
+          `Registration ${target.rollNo} already has a saved OMR for this test. Clear it first, or pick another registration.`,
+        );
+      }
+      throw error;
+    }
+  }
+  await rebindOrphanScansForMarkedRolls({
     schoolId: resultSet.school.id,
     testNumber: resultSet.testNumber,
     classLevel: params.classLevel,
-    rollNo: sourceRoll,
-    studentName: input.sourceName,
-    program: resultSet.programCode || undefined,
   });
-  if (scans.length === 0 && resultSet.programCode) {
-    scans = await scanRepository.findClassScansForRebind({
-      schoolId: resultSet.school.id,
-      testNumber: resultSet.testNumber,
-      classLevel: params.classLevel,
-      rollNo: sourceRoll,
-      studentName: input.sourceName,
-    });
-  }
-  const scan = scans[input.sourceMatchIndex] ?? scans[0];
-  if (scan) {
-    await scanRepository.rebindScanRoll(scan.id, {
-      rollNo: target.rollNo,
-      studentId: target.id,
-      studentName: target.name,
-    });
-  }
 
   notifyContentChanged({
     kind: KIND,

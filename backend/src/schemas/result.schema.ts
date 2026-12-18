@@ -78,6 +78,8 @@ export const assignWalkInResultSchema = z.object({
     .string()
     .trim()
     .regex(/^\d{7}$/, "Enter a 7-digit registration number"),
+  /** Saved OMR shown on that name-saved row — rebound onto the target registration. */
+  scanId: z.preprocess(emptyToUndefined, z.uuid().optional()),
 });
 
 /** Delete one student's result (marks, report card and saved OMR) from a class sheet. */

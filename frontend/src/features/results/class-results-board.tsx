@@ -815,6 +815,7 @@ export function ClassResultsBoard({
                       ? (blankNameMatchIndex.get(row.key) ?? 0)
                       : 0
                     : 0;
+                  const rowScan = scanByRowKey.get(row.key);
                   return (
                   <TableRow key={row.key} onBlur={onRowBlur}>
                     {columns.map((label, index) => {
@@ -883,17 +884,15 @@ export function ClassResultsBoard({
                     <TableCell className="px-1.5 py-1 text-center">
                       <RankCardCell
                         target={
-                          savedRolls.has(foldRoll(row.cells[roles.indexOf("roll")]))
-                            ? rowCardTarget
-                            : null
+                          hasResults && foldRoll(sourceRoll) ? rowCardTarget : null
                         }
-                        roll={cellText(row.cells[roles.indexOf("roll")])}
-                        name={cellText(row.cells[roles.indexOf("name")])}
+                        roll={sourceRoll}
+                        name={sourceName}
                       />
                     </TableCell>
                     <TableCell className="px-1.5 py-1 text-center">
                       <OmrCell
-                        scan={showOmr ? scanByRowKey.get(row.key) : undefined}
+                        scan={showOmr ? rowScan : undefined}
                         assign={
                           needsAssign && rowSet
                             ? {
@@ -902,6 +901,7 @@ export function ClassResultsBoard({
                                 sourceRoll,
                                 sourceName,
                                 sourceMatchIndex,
+                                scanId: rowScan?.id,
                                 emptyTargets: emptyTargets.filter(
                                   (student) =>
                                     !rowSet.program || student.programCode === rowSet.program,
@@ -920,6 +920,7 @@ export function ClassResultsBoard({
                             sourceRoll={sourceRoll}
                             sourceName={sourceName}
                             sourceMatchIndex={sourceMatchIndex}
+                            scanId={rowScan?.id}
                             emptyTargets={emptyTargets.filter(
                               (student) =>
                                 !rowSet.program || student.programCode === rowSet.program,

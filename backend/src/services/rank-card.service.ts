@@ -17,11 +17,12 @@ import {
   SUBJECT_PAPER_MAX,
   subjectColumn,
 } from "../utils/result-columns.js";
+import { displaySectionName } from "../utils/section-label.js";
 import { renderClassResultPdf } from "./class-result.pdf.js";
 import { getObject } from "./object-storage.js";
 import { loadTitleFont, loadVitaranLogo, rankCardsPdf, renderRankCard, type RankCardData } from "./rank-card.render.js";
 import type { ContentActor } from "./content-access.js";
-import { getResultSet, getResultSheet } from "./result.service.js";
+import { getResultSet, getResultSheet, rebindOrphanScansForMarkedRolls } from "./result.service.js";
 import type { SchoolAccountDto } from "./school.service.js";
 
 async function peerTotalsForRankCards(
@@ -49,7 +50,27 @@ type OmrSubjects = Map<number, { right: number; wrong: number; blank: number }>;
 
 const cellText = (value: CellValue | undefined) => (value == null ? "" : String(value).trim());
 
-/** Saved OMR right / wrong / blank counts per subject column, keyed by roll number. */
+function scoreMap(
+  columns: string[],
+  subjectScores: unknown,
+): OmrSubjects {
+  const subjects: OmrSubjects = new Map();
+  const scores = Array.isArray(subjectScores)
+    ? (subjectScores as Array<{ subject: string; correct: number; wrong: number; blank: number }>)
+    : [];
+  for (const score of scores) {
+    if (typeof score?.subject !== "string") continue;
+    const column = subjectColumn(columns, score.subject);
+    if (column >= 0) subjects.set(column, { right: score.correct, wrong: score.wrong, blank: score.blank });
+  }
+  return subjects;
+}
+
+/**
+ * Saved OMR right / wrong / blank counts per subject column, keyed by roll.
+ * A scan rebound onto a registration still counts when its answer key program
+ * differs from this result set — otherwise the assigned rank card loses the OMR.
+ */
 async function omrCounts(
   filter: { schoolId: string; testNumber: number; classLevel: number; programCode: string | null },
   columns: string[],
@@ -58,33 +79,82 @@ async function omrCounts(
     where: {
       schoolId: filter.schoolId,
       classLevel: filter.classLevel,
-      answerKey: { testNumber: filter.testNumber, ...(filter.programCode ? { programCode: filter.programCode } : {}) },
+      answerKey: { testNumber: filter.testNumber },
     },
-    select: { rollNo: true, testId: true, subjectScores: true },
+    select: {
+      rollNo: true,
+      testId: true,
+      subjectScores: true,
+      answerKey: { select: { programCode: true } },
+    },
   });
   const byRoll = new Map<string, OmrSubjects>();
+  const programMatched = new Set<string>();
+  let testId = "";
   for (const scan of scans) {
-    const subjects: OmrSubjects = new Map();
-    const scores = Array.isArray(scan.subjectScores)
-      ? (scan.subjectScores as Array<{ subject: string; correct: number; wrong: number; blank: number }>)
-      : [];
-    for (const score of scores) {
-      if (typeof score?.subject !== "string") continue;
-      const column = subjectColumn(columns, score.subject);
-      if (column >= 0) subjects.set(column, { right: score.correct, wrong: score.wrong, blank: score.blank });
-    }
     const roll = foldRoll(scan.rollNo);
     // Blank rolls are shared — never index OMR counts under "" for every student.
     if (!roll) continue;
-    byRoll.set(roll, subjects);
+    const matchesProgram =
+      !filter.programCode || scan.answerKey.programCode === filter.programCode;
+    if (programMatched.has(roll) && !matchesProgram) continue;
+    if (matchesProgram) programMatched.add(roll);
+    if (!testId || matchesProgram) testId = scan.testId;
+    byRoll.set(roll, scoreMap(columns, scan.subjectScores));
   }
-  return { byRoll, testId: scans[0]?.testId ?? "" };
+  return { byRoll, testId };
+}
+
+function rowHasRankMarks(row: CellValue[], roles: ReturnType<typeof columnRole>[]) {
+  return roles.some(
+    (role, index) =>
+      (role === "subject" || role === "total") && numberCell(row[index]) != null,
+  );
+}
+
+/**
+ * Assign writes marks onto the chosen registration. Roster projection can still
+ * hide that stored row. Put it back so the rank card is generated for that roll.
+ */
+async function withStoredMarkedRolls(
+  resultSetId: string,
+  classLevel: number,
+  columns: string[],
+  rows: CellValue[][],
+) {
+  const stored = await resultRepository.findResultSheet({ resultSetId, classLevel });
+  if (!stored) return rows;
+  const storedColumns = Array.isArray(stored.columns) ? (stored.columns as string[]) : [];
+  const roles = columns.map(columnRole);
+  const rollCol = roles.indexOf("roll");
+  if (rollCol < 0 || storedColumns.length === 0) return rows;
+  const align = (values: CellValue[]) =>
+    columns.map((label, index) => {
+      const storedAt = storedColumns.indexOf(label);
+      if (storedAt >= 0) return values[storedAt] ?? null;
+      return values[index] ?? null;
+    });
+  const present = new Set(rows.map((row) => foldRoll(row[rollCol])).filter(Boolean));
+  const extra: CellValue[][] = [];
+  for (const { values } of stored.rows) {
+    const row = align((Array.isArray(values) ? values : []) as CellValue[]);
+    const roll = foldRoll(row[rollCol]);
+    if (!roll || present.has(roll) || !rowHasRankMarks(row, roles)) continue;
+    present.add(roll);
+    extra.push(row);
+  }
+  return extra.length > 0 ? [...rows, ...extra] : rows;
 }
 
 type Viewer = ContentActor | SchoolAccountDto;
 
 async function classCards(params: ResultSheetParams, viewer?: Viewer) {
   const [resultSet, sheet] = await Promise.all([getResultSet(params.id, viewer), getResultSheet(params, viewer)]);
+  await rebindOrphanScansForMarkedRolls({
+    schoolId: resultSet.school.id,
+    testNumber: resultSet.testNumber,
+    classLevel: params.classLevel,
+  });
   const peers = await peerTotalsForRankCards(
     resultSet.testNumber,
     params.classLevel,
@@ -93,7 +163,14 @@ async function classCards(params: ResultSheetParams, viewer?: Viewer) {
   );
   const columns = sheet.columns;
   // Recompute with peer totals so class / overall ranks match the results table.
-  const rows = recomputeSheet(columns, sheet.rows as CellValue[][], params.classLevel, peers);
+  // Include a stored assigned row the roster projection did not surface.
+  const markedRows = await withStoredMarkedRolls(
+    params.id,
+    params.classLevel,
+    columns,
+    sheet.rows as CellValue[][],
+  );
+  const rows = recomputeSheet(columns, markedRows, params.classLevel, peers);
   const roles = columns.map(columnRole);
   const at = (role: NonNullable<ReturnType<typeof columnRole>>) => roles.indexOf(role);
   const subjectCols = roles.flatMap((role, index) => (role === "subject" ? [index] : []));
@@ -160,7 +237,7 @@ async function classCards(params: ResultSheetParams, viewer?: Viewer) {
       student: {
         name: cellText(row[at("name")]) || "Student",
         rollNo: roll,
-        classLabel: classCell || `${params.classLevel}${sectionCell}`,
+        classLabel: classLabelForSection(classCell, sectionCell, params.classLevel),
       },
       subjects,
       paperMarks: paperSubjects.map((paper) => numberCell(row[paper.index])),
@@ -187,12 +264,39 @@ export async function getRankCards(
 ) {
   const { cards, logos, resultSet } = await classCards(params, viewer);
   const withMarks = cards.filter((card) => card.total != null || card.subjects.some((row) => row.marks != null));
-  const picked = options.roll
+  let picked = options.roll
     ? withMarks.filter((card) => foldRoll(card.student.rollNo) === foldRoll(options.roll))
     : withMarks;
+  let cardLogos = logos;
+  let cardSet = resultSet;
+  // Class results merge every program sheet, but the rank-card link carries one set id.
+  // If Assign stored the marks on a sibling program sheet, look there before giving up.
+  if (!picked.length && options.roll) {
+    const sheets = await resultRepository.listSheetsForTestClass(resultSet.testNumber, params.classLevel);
+    for (const sheet of sheets) {
+      if (sheet.resultSet.schoolId !== resultSet.school.id || sheet.resultSet.id === resultSet.id) continue;
+      try {
+        const sibling = await classCards({ id: sheet.resultSet.id, classLevel: params.classLevel }, viewer);
+        const match = sibling.cards.filter(
+          (card) =>
+            (card.total != null || card.subjects.some((row) => row.marks != null)) &&
+            foldRoll(card.student.rollNo) === foldRoll(options.roll),
+        );
+        if (match.length) {
+          picked = match;
+          cardLogos = sibling.logos;
+          cardSet = sibling.resultSet;
+          break;
+        }
+      } catch (error) {
+        if (!(error instanceof AppError) || error.statusCode !== 404) throw error;
+      }
+    }
+  }
   if (!picked.length) {
     throw new AppError(404, options.roll ? "No result saved for this student yet" : "No results saved for this class yet");
   }
+  const logosForCard = cardLogos;
   const schoolName = picked[0]!.schoolName;
   const programName = picked[0]!.programName;
   const testId = picked[0]!.testId;
@@ -203,7 +307,7 @@ export async function getRankCards(
           schoolName,
           programName,
           `Class-${params.classLevel}`,
-          `Test-${resultSet.testNumber}`,
+          `Test-${cardSet.testNumber}`,
           testId,
           picked[0]!.student.name,
           picked[0]!.student.rollNo,
@@ -216,38 +320,80 @@ export async function getRankCards(
           schoolName,
           programName,
           `Class-${params.classLevel}`,
-          `Test-${resultSet.testNumber}`,
+          `Test-${cardSet.testNumber}`,
           testId,
         ],
         "pdf",
       );
   if (options.format === "jpg") {
-    return { data: await renderRankCard(picked[0]!, logos), fileName, type: "image/jpeg" };
+    return { data: await renderRankCard(picked[0]!, logosForCard), fileName, type: "image/jpeg" };
   }
   const images: Buffer[] = [];
-  for (const card of picked) images.push(await renderRankCard(card, logos));
+  for (const card of picked) images.push(await renderRankCard(card, logosForCard));
   return {
-    data: await rankCardsPdf(images, fileName.replace(/\.pdf$/i, ""), Boolean(logos.vitaran)),
+    data: await rankCardsPdf(images, fileName.replace(/\.pdf$/i, ""), Boolean(logosForCard.vitaran)),
     fileName,
     type: "application/pdf",
   };
 }
 
-/** Section letter/name from a class cell like "6A" / "A" / "6-A". */
+/** "6A" / "6-A" / "A" → A. A bare class number ("6") is section A. */
 function sectionKeyFromClassLabel(classLabel: string, classLevel: number) {
   const raw = classLabel.trim().toUpperCase().replace(/\s+/g, "");
-  if (!raw) return "A";
+  if (!raw || new RegExp(`^${classLevel}$`).test(raw)) return "A";
   const dashed = raw.match(new RegExp(`^${classLevel}[-–]?([A-Z0-9]+)$`));
   if (dashed?.[1]) return dashed[1];
-  if (/^[A-Z]+$/.test(raw)) return raw;
-  const trailing = raw.match(/([A-Z]+)$/);
-  return trailing?.[1] || raw;
+  if (/^[A-Z0-9]+$/.test(raw)) return raw;
+  const trailing = raw.match(/([A-Z0-9]+)$/);
+  return trailing?.[1] || "A";
+}
+
+/** Class cell "6" plus section column "A" must stay section A, not a nameless class. */
+function classLabelForSection(classCell: string, sectionCell: string, classLevel: number) {
+  const section = displaySectionName(sectionCell);
+  const raw = classCell.trim().toUpperCase().replace(/\s+/g, "");
+  if (!raw || new RegExp(`^${classLevel}$`).test(raw)) return `${classLevel}${section}`;
+  return classCell.trim();
+}
+
+/**
+ * The open result set is one program. The class table merges every program,
+ * so a section that lives on another program sheet has to be included here too.
+ */
+async function cardsForWholeClass(params: ResultSheetParams, viewer?: Viewer) {
+  const primary = await classCards(params, viewer);
+  const sheets = await resultRepository.listSheetsForTestClass(
+    primary.resultSet.testNumber,
+    params.classLevel,
+  );
+  const cards = [...primary.cards];
+  const seen = new Set(cards.map((card) => foldRoll(card.student.rollNo)).filter(Boolean));
+  for (const sheet of sheets) {
+    if (sheet.resultSet.schoolId !== primary.resultSet.school.id || sheet.resultSet.id === primary.resultSet.id) {
+      continue;
+    }
+    try {
+      const sibling = await classCards(
+        { id: sheet.resultSet.id, classLevel: params.classLevel },
+        viewer,
+      );
+      for (const card of sibling.cards) {
+        const roll = foldRoll(card.student.rollNo);
+        if (roll && seen.has(roll)) continue;
+        if (roll) seen.add(roll);
+        cards.push(card);
+      }
+    } catch (error) {
+      if (!(error instanceof AppError) || error.statusCode !== 404) throw error;
+    }
+  }
+  return { ...primary, cards };
 }
 
 /** The class result in rank order as one printable PDF, for the school notice board. */
 export async function getClassResultPdf(params: ResultSheetParams, viewer?: Viewer) {
   const [{ cards, logos, resultSet, paperSubjects, classTotalMax }, titleFont] = await Promise.all([
-    classCards(params, viewer),
+    cardsForWholeClass(params, viewer),
     loadTitleFont(),
   ]);
   const withMarks = cards.filter((card) => card.total != null || card.subjects.some((row) => row.marks != null));
@@ -303,7 +449,7 @@ export async function getClassResultPdf(params: ResultSheetParams, viewer?: View
  */
 export async function getClassResultPdfBySection(params: ResultSheetParams, viewer?: Viewer) {
   const [{ cards, logos, resultSet, paperSubjects, classTotalMax }, titleFont] = await Promise.all([
-    classCards(params, viewer),
+    cardsForWholeClass(params, viewer),
     loadTitleFont(),
   ]);
   const withMarks = cards.filter((card) => card.total != null || card.subjects.some((row) => row.marks != null));

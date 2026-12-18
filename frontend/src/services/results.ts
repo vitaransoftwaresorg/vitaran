@@ -88,6 +88,7 @@ export function assignWalkInResult(
     sourceName: string;
     sourceMatchIndex?: number;
     targetRoll: string;
+    scanId?: string;
   },
 ) {
   return adminApi<{ ok: true; targetRoll: string; targetName: string }>(

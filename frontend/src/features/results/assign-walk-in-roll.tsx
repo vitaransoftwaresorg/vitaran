@@ -27,6 +27,8 @@ export type AssignWalkInRollProps = {
   sourceRoll: string;
   sourceName: string;
   sourceMatchIndex: number;
+  /** Saved OMR on this name-saved row — assigned with the marks. */
+  scanId?: string;
   /** Roster students in this class whose marks for this test are empty. */
   emptyTargets: Student[];
   /** Portal into an open dialog (View OMR) so this picker is not marked inert. */
@@ -42,6 +44,7 @@ export function AssignWalkInRollButton({
   sourceRoll,
   sourceName,
   sourceMatchIndex,
+  scanId,
   emptyTargets,
   portalContainer,
   onAssigned,
@@ -79,6 +82,7 @@ export function AssignWalkInRollButton({
         sourceName,
         sourceMatchIndex,
         targetRoll,
+        ...(scanId ? { scanId } : {}),
       });
       if (!result.ok) {
         toast.error(result.message);
@@ -141,8 +145,8 @@ export function AssignWalkInRollButton({
                   (roll <span className="font-mono">{sourceRoll}</span>)
                 </>
               ) : null}{" "}
-              onto a registration that has no marks for this test. The name-saved row is
-              removed.
+              onto a registration that has no marks for this test. The saved OMR and
+              rank card move with the marks, and the name-saved row is removed.
             </AlertDialogDescription>
           </AlertDialogHeader>
 

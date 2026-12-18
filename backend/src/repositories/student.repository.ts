@@ -67,6 +67,7 @@ export function listSchoolRoster(
       ...(opts?.programCode ? { program: { code: opts.programCode } } : {}),
     },
     select: {
+      id: true,
       name: true,
       rollNo: true,
       classLevel: true,
