@@ -208,14 +208,29 @@ export function teacherProgramSlots(teacher: TeacherAccountDto) {
   ];
 }
 
-export function isClassTeacherOf(teacher: TeacherAccountDto, student: StudentScope) {
-  return teacher.classTeacherSections.some((slot) => {
+function classTeacherSlotFor(teacher: TeacherAccountDto, student: StudentScope) {
+  return teacher.classTeacherSections.find((slot) => {
     if (slot.programCode !== student.programCode || slot.classLevel !== student.classLevel) {
       return false;
     }
     if (slot.kind === "section") return Boolean(slot.sectionId) && slot.sectionId === student.sectionId;
     return student.sectionId == null;
   });
+}
+
+export function isClassTeacherOf(teacher: TeacherAccountDto, student: StudentScope) {
+  return classTeacherSlotFor(teacher, student) != null;
+}
+
+/** Section class teacher → that section's subjects; class-level CT → the class offering. */
+function classTeacherSlotSubjects(
+  teacher: TeacherAccountDto,
+  slot: TeacherAccountDto["classTeacherSections"][number],
+): string[] {
+  if (slot.kind === "section" && slot.subjects?.length) {
+    return [...new Set(slot.subjects.map((subject) => String(subject)))];
+  }
+  return classSubjectsForProgram(teacher.school.schoolPrograms, slot.programCode, slot.classLevel);
 }
 
 export function assignedSubjects(
@@ -263,13 +278,8 @@ export function subjectsVisibleToTeacher(
   teacher: TeacherAccountDto,
   student: StudentScope,
 ): string[] {
-  if (isClassTeacherOf(teacher, student)) {
-    return classSubjectsForProgram(
-      teacher.school.schoolPrograms,
-      student.programCode,
-      student.classLevel,
-    );
-  }
+  const slot = classTeacherSlotFor(teacher, student);
+  if (slot) return classTeacherSlotSubjects(teacher, slot);
   return assignedSubjects(teacher, student);
 }
 
@@ -280,11 +290,7 @@ export function teacherResourceSubjectKeys(teacher: TeacherAccountDto): Set<stri
     keys.add(`${row.programCode}:${row.classLevel}:${String(row.subject).toUpperCase()}`);
   }
   for (const slot of teacher.classTeacherSections) {
-    for (const subject of classSubjectsForProgram(
-      teacher.school.schoolPrograms,
-      slot.programCode,
-      slot.classLevel,
-    )) {
+    for (const subject of classTeacherSlotSubjects(teacher, slot)) {
       keys.add(`${slot.programCode}:${slot.classLevel}:${String(subject).toUpperCase()}`);
     }
   }
@@ -344,7 +350,7 @@ export function resultSheetClassFilter(
 export function teacherSubjects(teacher: TeacherAccountDto): string[] {
   const fromAssignments = teacher.assignments.map((row) => String(row.subject));
   const fromClassTeacher = teacher.classTeacherSections.flatMap((slot) =>
-    classSubjectsForProgram(teacher.school.schoolPrograms, slot.programCode, slot.classLevel),
+    classTeacherSlotSubjects(teacher, slot),
   );
   return [...new Set([...fromAssignments, ...fromClassTeacher])];
 }

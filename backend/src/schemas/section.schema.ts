@@ -38,6 +38,12 @@ export const examPatternSchema = z
   .transform((value) => value.toUpperCase())
   .pipe(z.enum(["MPCB", "PCB", "MPC", "MATH", "PHY", "CHEM", "BIO", "SCI", "MS"]));
 
+/** Subject access for one section — independent of sibling sections. */
+const sectionSubjectsSchema = z
+  .array(z.string().trim().min(1).max(64).transform((value) => value.toUpperCase()))
+  .max(20)
+  .transform((values) => [...new Set(values)]);
+
 export const createSectionSchema = z
   .object({
     classLevel: z.number().int().min(1).max(12),
@@ -46,6 +52,7 @@ export const createSectionSchema = z
     programId: z.uuid(),
     studentCount: optionalSeatCount,
     examPattern: examPatternSchema,
+    subjects: sectionSubjectsSchema.optional(),
     classTeacherId: z.uuid().nullable().optional(),
     applyTeacherToClass: z.boolean().optional().default(false),
   })
@@ -69,6 +76,7 @@ export const updateSectionSchema = z
     programId: z.uuid(),
     studentCount: z.number().int().min(1).max(5000).optional(),
     examPattern: examPatternSchema,
+    subjects: sectionSubjectsSchema,
     classTeacherId: z.uuid().nullable(),
     applyTeacherToClass: z.boolean().optional().default(false),
   })

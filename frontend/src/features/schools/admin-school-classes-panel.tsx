@@ -297,7 +297,9 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
             programId,
             programName: program?.programName ?? section.programName,
             examPattern: asExamPattern(section.examPattern, section.classLevel),
-            subjects: accessSubjects(programId, section.classLevel),
+            subjects: section.subjects?.length
+              ? section.subjects
+              : accessSubjects(programId, section.classLevel),
             teacherId: section.classTeacher?.teacherId ?? null,
             teacherName: section.classTeacher?.name ?? null,
           };
@@ -314,7 +316,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
           programId,
           programName: program?.programName ?? row.programName,
           examPattern: asExamPattern(row.examPattern, row.classLevel),
-          subjects: accessSubjects(programId, row.classLevel, row.subjects),
+          subjects: row.subjects.length > 0 ? row.subjects : accessSubjects(programId, row.classLevel),
           teacherId: null,
           teacherName: null,
           draft: true,
@@ -330,6 +332,25 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
     // accessSubjects closes over schoolPrograms
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [organization, classCtByKey, draftCreates, draftDeletes, schoolPrograms]);
+
+  /**
+   * Program×class offering = these subjects ∪ every other section of that program+class,
+   * so saving one section never strips a sibling's subjects (or its teachers' assignments).
+   */
+  function offeringSubjectsWith(
+    programId: string,
+    classLevel: number,
+    subjects: Subject[],
+    excludeKey?: string,
+  ): Subject[] {
+    const merged = new Set(subjects);
+    for (const row of classRows) {
+      if (row.key === excludeKey) continue;
+      if (row.programId !== programId || row.classLevel !== classLevel) continue;
+      for (const subject of row.subjects) merged.add(subject);
+    }
+    return [...merged];
+  }
 
   const filteredRows = useMemo(
     () =>
@@ -536,7 +557,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
         setErrors({ name: `Section ${sectionName} already listed for class ${level}` });
         return;
       }
-      onSubjectAccessChange?.(programId, level, subjects);
+      onSubjectAccessChange?.(programId, level, offeringSubjectsWith(programId, level, subjects));
       setDraftCreates((prev) => [
         ...prev,
         {
@@ -559,17 +580,18 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
     if (!schoolId) return;
 
     startTransition(async () => {
+      const offering = offeringSubjectsWith(programId, level, subjects);
       const subjectResult = await updateAdminClassSubjectsAction(schoolId, {
         programId,
         classLevel: level,
-        subjects,
+        subjects: offering,
       });
       if (!subjectResult.ok) {
         setErrors({ subjects: subjectResult.message });
         return;
       }
       // Keep form offerings in sync so the subjects column does not show "—".
-      onSubjectAccessChange?.(programId, level, subjects);
+      onSubjectAccessChange?.(programId, level, offering);
 
       const result = await createAdminSectionAction(schoolId, {
         classLevel: level,
@@ -577,6 +599,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
         programId,
         studentCount: DEFAULT_SECTION_SEATS,
         examPattern: pattern,
+        subjects,
       });
       if (!result.ok) {
         setErrors({ programId: result.message });
@@ -635,6 +658,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
     sectionName: string,
     nextProgramId: string,
     nextExamPattern: ExamPattern,
+    nextSubjects: Subject[],
   ) {
     if (!schoolId) return;
     startTransition(async () => {
@@ -643,6 +667,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
           name: sectionName,
           programId: nextProgramId,
           examPattern: nextExamPattern,
+          subjects: nextSubjects,
         });
         if (!result.ok) {
           setEditErrors({ programId: result.message });
@@ -688,8 +713,15 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
       programsForEdit.find((row) => row.programId === nextProgramId)?.programName ??
       editing.programName;
 
+    const offering = offeringSubjectsWith(
+      nextProgramId,
+      editing.classLevel,
+      subjects,
+      editing.key,
+    );
+
     if (deferred && (editing.draft || editing.id.startsWith("draft-"))) {
-      onSubjectAccessChange?.(nextProgramId, editing.classLevel, subjects);
+      onSubjectAccessChange?.(nextProgramId, editing.classLevel, offering);
       setDraftCreates((prev) =>
         prev.map((item) =>
           item.draftId === editing.id
@@ -710,7 +742,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
     }
 
     if (!schoolId) {
-      onSubjectAccessChange?.(nextProgramId, editing.classLevel, subjects);
+      onSubjectAccessChange?.(nextProgramId, editing.classLevel, offering);
       toast.error("Save the school first, then edit this class");
       return;
     }
@@ -719,7 +751,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
       const subjectResult = await updateAdminClassSubjectsAction(schoolId, {
         programId: nextProgramId,
         classLevel: editing.classLevel,
-        subjects,
+        subjects: offering,
         fromProgramId: editing.programId,
         // Only this section/class moves — siblings at the same classLevel keep their program.
         excludeSectionId: editing.kind === "section" ? editing.id : undefined,
@@ -729,8 +761,8 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
         setEditErrors({ subjects: subjectResult.message });
         return;
       }
-      onSubjectAccessChange?.(nextProgramId, editing.classLevel, subjects);
-      persistClassEdit(editing, sectionName, nextProgramId, editExamPattern);
+      onSubjectAccessChange?.(nextProgramId, editing.classLevel, offering);
+      persistClassEdit(editing, sectionName, nextProgramId, editExamPattern, subjects);
     });
   }
 
@@ -877,15 +909,11 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
                   value={editName}
                   maxLength={32}
                   className="h-9 uppercase"
-                  placeholder="AVANI"
                   onChange={(e) => {
                     setEditName(normalizeSectionInput(e.currentTarget.value));
                     setEditErrors((prev) => ({ ...prev, name: undefined }));
                   }}
                 />
-                <p className="text-[11px] text-neutral-500">
-                  Name only (e.g. AVANI) — do not type a leading hyphen or class number.
-                </p>
                 {editErrors.name ? <FieldError>{editErrors.name}</FieldError> : null}
               </Field>
             ) : null}
@@ -1004,8 +1032,9 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
                 </ul>
               )}
               <p className="text-[11px] text-neutral-500">
-                Subject ticks apply to every section of Class {editing?.classLevel} for this
-                program (shared access), not only the section you are editing.
+                {editing?.kind === "section"
+                  ? `Subject ticks apply only to Class ${editing.classLevel}-${editing.section}. Other sections keep their own subjects.`
+                  : `Subject ticks apply to Class ${editing?.classLevel ?? ""}.`}
               </p>
               {editErrors.subjects ? <FieldError>{editErrors.subjects}</FieldError> : null}
             </Field>
@@ -1091,7 +1120,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
                 onChange={(e) => setName(normalizeSectionInput(e.currentTarget.value))}
               />
               <p className="text-[11px] text-neutral-500">
-                Section name only (AVANI, B, …). Class shows as 6-AVANI on results.
+                Section name only (A, B, …). Class shows as 6-A on results.
               </p>
               {errors.name ? <FieldError>{errors.name}</FieldError> : null}
             </Field>
