@@ -12,6 +12,13 @@ import {
   getClassSectionResultPdfs,
   getSchoolClassSectionResultPdfs,
   getTeacherClassSectionResultPdfs,
+  getClassResultExcelFile,
+  getSchoolClassResultExcel,
+  getTeacherClassResultExcel,
+  getClassSectionResultExcelFiles,
+  getSchoolClassSectionResultExcels,
+  getTeacherClassSectionResultExcels,
+  getClassMarksMessageExcelFile,
   getSchoolClassResultPdf,
   getTeacherClassResultPdf,
   getRankCards,
@@ -92,6 +99,13 @@ resultRouter.get("/:id/classes/:classLevel/file", validateSheet, getResultSheetF
 resultRouter.get("/:id/classes/:classLevel/rank-cards", validateSheet, getRankCards);
 resultRouter.get("/:id/classes/:classLevel/result-pdf", validateSheet, getClassResultPdfFile);
 resultRouter.get("/:id/classes/:classLevel/result-pdf-sections", validateSheet, getClassSectionResultPdfs);
+resultRouter.get("/:id/classes/:classLevel/result-excel", validateSheet, getClassResultExcelFile);
+resultRouter.get(
+  "/:id/classes/:classLevel/result-excel-sections",
+  validateSheet,
+  getClassSectionResultExcelFiles,
+);
+resultRouter.get("/:id/classes/:classLevel/marks-message", validateSheet, getClassMarksMessageExcelFile);
 
 /** Results as seen by a signed-in school: only its own. */
 export const schoolResultRouter = Router();
@@ -110,6 +124,12 @@ schoolResultRouter.get(
   validateSheet,
   getSchoolClassSectionResultPdfs,
 );
+schoolResultRouter.get("/:id/classes/:classLevel/result-excel", validateSheet, getSchoolClassResultExcel);
+schoolResultRouter.get(
+  "/:id/classes/:classLevel/result-excel-sections",
+  validateSheet,
+  getSchoolClassSectionResultExcels,
+);
 
 /** Results as seen by a signed-in teacher (class-scoped). */
 export const teacherResultRouter = Router();
@@ -127,6 +147,12 @@ teacherResultRouter.get(
   "/:id/classes/:classLevel/result-pdf-sections",
   validateSheet,
   getTeacherClassSectionResultPdfs,
+);
+teacherResultRouter.get("/:id/classes/:classLevel/result-excel", validateSheet, getTeacherClassResultExcel);
+teacherResultRouter.get(
+  "/:id/classes/:classLevel/result-excel-sections",
+  validateSheet,
+  getTeacherClassSectionResultExcels,
 );
 
 /** Public published results (gated by admin resultsPublic setting). */

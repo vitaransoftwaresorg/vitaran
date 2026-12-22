@@ -181,6 +181,28 @@ export function fetchClassResultPdf(
   return fetcher(`${sheetPath(base, id, classLevel)}/result-pdf`);
 }
 
+/** Class results as Excel: one ranked sheet, or a zip with one .xlsx per section. */
+export function fetchClassResultExcel(
+  id: string,
+  classLevel: number,
+  portal: "admin" | "school" | "teacher" = "admin",
+  options?: { bySection?: boolean },
+) {
+  const [base, fetcher] =
+    portal === "school"
+      ? [SCHOOL_BASE, schoolFetch]
+      : portal === "teacher"
+        ? [TEACHER_BASE, teacherFetch]
+        : [BASE, adminFetch];
+  const file = options?.bySection ? "result-excel-sections" : "result-excel";
+  return fetcher(`${sheetPath(base, id, classLevel)}/${file}`);
+}
+
+/** Admin only: marks + parent message sheet for one class. */
+export function fetchClassMarksMessageExcel(id: string, classLevel: number) {
+  return adminFetch(`${sheetPath(BASE, id, classLevel)}/marks-message`);
+}
+
 /** Rank card(s): one student by roll number, or the whole class; PDF or a JPG preview. */
 export function fetchRankCards(
   id: string,
