@@ -148,7 +148,15 @@ async function withStoredMarkedRolls(
 
 type Viewer = ContentActor | SchoolAccountDto;
 
-async function classCards(params: ResultSheetParams, viewer?: Viewer) {
+/** Rank card plus the student's real section name (names like "C.B.S.E" or "SPARK" stay intact). */
+export type ClassCard = RankCardData & { section: string };
+
+async function classCards(
+  params: ResultSheetParams,
+  viewer?: Viewer,
+  options: { logos?: boolean } = {},
+) {
+  const wantLogos = options.logos !== false;
   const [resultSet, sheet] = await Promise.all([getResultSet(params.id, viewer), getResultSheet(params, viewer)]);
   await rebindOrphanScansForMarkedRolls({
     schoolId: resultSet.school.id,
@@ -198,14 +206,14 @@ async function classCards(params: ResultSheetParams, viewer?: Viewer) {
       },
       columns,
     ),
-    schoolRepository.findSchoolLogo(resultSet.school.id),
+    wantLogos ? schoolRepository.findSchoolLogo(resultSet.school.id) : null,
   ]);
-  const vitaran = logo?.useVitaranBranding !== false ? await loadVitaranLogo() : null;
+  const vitaran = wantLogos && logo?.useVitaranBranding !== false ? await loadVitaranLogo() : null;
 
   // Each class has its own answer key, so its saved OMRs name the right test ID; the set's ID
   // (or the "T-<n>" placeholder of manual sets) is only a fallback.
   const testId = omr.testId || (/^T-\d+$/i.test(resultSet.testId) ? "" : resultSet.testId);
-  const cards = rows.map((row): RankCardData => {
+  const cards = rows.map((row): ClassCard => {
     const roll = cellText(row[at("roll")]);
     const counts = omr.byRoll.get(foldRoll(roll));
     const classCell = cellText(row[at("class")]);
@@ -239,6 +247,7 @@ async function classCards(params: ResultSheetParams, viewer?: Viewer) {
         rollNo: roll,
         classLabel: classLabelForSection(classCell, sectionCell, params.classLevel),
       },
+      section: sectionOfRow(classCell, sectionCell, params.classLevel),
       subjects,
       paperMarks: paperSubjects.map((paper) => numberCell(row[paper.index])),
       total,
@@ -337,15 +346,45 @@ export async function getRankCards(
   };
 }
 
-/** "6A" / "6-A" / "A" → A. A bare class number ("6") is section A. */
-function sectionKeyFromClassLabel(classLabel: string, classLevel: number) {
-  const raw = classLabel.trim().toUpperCase().replace(/\s+/g, "");
-  if (!raw || new RegExp(`^${classLevel}$`).test(raw)) return "A";
-  const dashed = raw.match(new RegExp(`^${classLevel}[-–]?([A-Z0-9]+)$`));
-  if (dashed?.[1]) return dashed[1];
-  if (/^[A-Z0-9]+$/.test(raw)) return raw;
-  const trailing = raw.match(/([A-Z0-9]+)$/);
-  return trailing?.[1] || "A";
+const naturalCompare = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+
+/**
+ * Section order for exports: A, B, C… for letter sections; named sections (SPARK, C.B.S.E)
+ * follow registration order (…6101 = first section, …6201 = second).
+ * `numbered` = name order differs, so file names need a 01-, 02- prefix to list in order.
+ */
+export function orderSections(cards: ClassCard[]) {
+  const firstRoll = new Map<string, string>();
+  for (const card of cards) {
+    const roll = foldRoll(card.student.rollNo);
+    const prev = firstRoll.get(card.section);
+    if (prev === undefined || (roll && (!prev || naturalCompare(roll, prev) < 0))) {
+      firstRoll.set(card.section, roll);
+    }
+  }
+  const names = [...firstRoll.keys()];
+  const byName = [...names].sort(naturalCompare);
+  if (names.every((name) => /^[A-Z]$/i.test(name))) return { sections: byName, numbered: false };
+  const sections = [...names].sort((a, b) => {
+    const ra = firstRoll.get(a)!;
+    const rb = firstRoll.get(b)!;
+    if (ra && rb && ra !== rb) return naturalCompare(ra, rb);
+    if (!ra !== !rb) return ra ? -1 : 1;
+    return naturalCompare(a, b);
+  });
+  return { sections, numbered: sections.some((name, index) => name !== byName[index]) };
+}
+
+export function cardHasMarks(card: RankCardData) {
+  return card.total != null || card.subjects.some((row) => row.marks != null);
+}
+
+/** Section column wins; else strip the class number from "6A" / "6-SPARK" / "6 C.B.S.E". Blank = A. */
+function sectionOfRow(classCell: string, sectionCell: string, classLevel: number) {
+  if (sectionCell.trim()) return displaySectionName(sectionCell);
+  const raw = classCell.trim().toUpperCase();
+  const rest = raw.replace(new RegExp(`^(CLASS\\s*)?${classLevel}(?!\\d)\\s*[-–]?\\s*`), "").trim();
+  return displaySectionName(rest);
 }
 
 /** Class cell "6" plus section column "A" must stay section A, not a nameless class. */
@@ -360,14 +399,23 @@ function classLabelForSection(classCell: string, sectionCell: string, classLevel
  * The open result set is one program. The class table merges every program,
  * so a section that lives on another program sheet has to be included here too.
  */
-async function cardsForWholeClass(params: ResultSheetParams, viewer?: Viewer) {
-  const primary = await classCards(params, viewer);
+/** `logos: false` for Excel exports — skips loading branding images from storage. */
+export async function cardsForWholeClass(
+  params: ResultSheetParams,
+  viewer?: Viewer,
+  options: { logos?: boolean } = {},
+) {
+  const primary = await classCards(params, viewer, options);
   const sheets = await resultRepository.listSheetsForTestClass(
     primary.resultSet.testNumber,
     params.classLevel,
   );
   const cards = [...primary.cards];
-  const seen = new Set(cards.map((card) => foldRoll(card.student.rollNo)).filter(Boolean));
+  const seen = new Map<string, number>();
+  cards.forEach((card, index) => {
+    const roll = foldRoll(card.student.rollNo);
+    if (roll) seen.set(roll, index);
+  });
   for (const sheet of sheets) {
     if (sheet.resultSet.schoolId !== primary.resultSet.school.id || sheet.resultSet.id === primary.resultSet.id) {
       continue;
@@ -376,11 +424,17 @@ async function cardsForWholeClass(params: ResultSheetParams, viewer?: Viewer) {
       const sibling = await classCards(
         { id: sheet.resultSet.id, classLevel: params.classLevel },
         viewer,
+        options,
       );
       for (const card of sibling.cards) {
         const roll = foldRoll(card.student.rollNo);
-        if (roll && seen.has(roll)) continue;
-        if (roll) seen.add(roll);
+        const at = roll ? seen.get(roll) : undefined;
+        if (at !== undefined) {
+          // Marks saved on another program sheet beat an empty roster seat for the same reg.
+          if (!cardHasMarks(cards[at]!) && cardHasMarks(card)) cards[at] = card;
+          continue;
+        }
+        if (roll) seen.set(roll, cards.length);
         cards.push(card);
       }
     } catch (error) {
@@ -441,10 +495,9 @@ export async function getClassResultPdf(params: ResultSheetParams, viewer?: View
 }
 
 /**
- * One PDF per section in a folder zip — e.g.
- * schoolname-t5-class-6-results/
- *   schoolname-t5-class-6A-results.pdf
- *   schoolname-t5-class-6B-results.pdf
+ * One PDF per section in a zip — e.g. School-Class-6-Test-5-section-results.zip with
+ *   School-Class-6-A-Test-5-results.pdf
+ *   School-Class-6-B-Test-5-results.pdf
  * Ranks inside each file use section rank.
  */
 export async function getClassResultPdfBySection(params: ResultSheetParams, viewer?: Viewer) {
@@ -457,29 +510,28 @@ export async function getClassResultPdfBySection(params: ResultSheetParams, view
 
   const bySection = new Map<string, typeof withMarks>();
   for (const card of withMarks) {
-    const key = sectionKeyFromClassLabel(card.student.classLabel, params.classLevel);
+    const key = card.section;
     const list = bySection.get(key) ?? [];
     list.push(card);
     bySection.set(key, list);
   }
 
-  const sections = [...bySection.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const { sections, numbered } = orderSections(withMarks);
   const first = withMarks[0]!;
-  const testTag = `t${resultSet.testNumber}`;
-  const folderName = downloadFileName(
-    [first.schoolName, testTag, `class-${params.classLevel}`, "results"],
+  const testTag = `Test-${resultSet.testNumber}`;
+  // e.g. Krishnaveni-Talent-School-Class-6-Test-4-section-results.zip
+  const zipName = downloadFileName(
+    [first.schoolName, `Class-${params.classLevel}`, testTag, "section-results"],
     "zip",
-  ).replace(/\.zip$/i, "");
+  );
 
   const JSZip = (await import("jszip")).default;
   const zip = new JSZip();
-  const folder = zip.folder(folderName);
-  if (!folder) throw new AppError(500, "Could not build section result download");
 
   const subjects = paperSubjects.map((subject) => ({ label: subject.label, max: subject.max }));
   const assets = { vitaran: logos.vitaran, school: logos.school, titleFont };
 
-  for (const section of sections) {
+  for (const [position, section] of sections.entries()) {
     const sectionCards = (bySection.get(section) ?? []).slice().sort((a, b) => {
       const ra = a.sectionRank ?? a.classRank ?? 9999;
       const rb = b.sectionRank ?? b.classRank ?? 9999;
@@ -510,17 +562,24 @@ export async function getClassResultPdfBySection(params: ResultSheetParams, view
       },
       assets,
     );
-    // e.g. Krishnaveni-Talent-School-ACHAMPET-t4-class-6A-results.pdf
+    // e.g. Krishnaveni-Talent-School-Class-6-A-Test-4-results.pdf
     const fileName = downloadFileName(
-      [first.schoolName, testTag, `class-${params.classLevel}${section}`, "results"],
+      [
+        numbered ? String(position + 1).padStart(2, "0") : null,
+        first.schoolName,
+        `Class-${params.classLevel}`,
+        section,
+        testTag,
+        "results",
+      ],
       "pdf",
     );
-    folder.file(fileName, pdf);
+    zip.file(fileName, pdf);
   }
 
   return {
     data: Buffer.from(await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" })),
-    fileName: `${folderName}.zip`,
+    fileName: zipName,
     type: "application/zip",
   };
 }

@@ -1,12 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { Award, ChevronDown, Download, FileDown, FileText, Loader2, Printer } from "lucide-react";
+import {
+  Award,
+  ChevronDown,
+  Download,
+  FileDown,
+  FileSpreadsheet,
+  FileText,
+  Loader2,
+  MessageSquareText,
+  Printer,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -15,7 +27,7 @@ import { downloadFileName } from "@/utils/download-file-name";
 import { RESULTS_PATH } from "./constants";
 import { downloadClassOmrFolder } from "./omr-files";
 import { classResultHref, rankCardHref } from "./rank-card-files";
-import { downloadSectionResultsFolder } from "./section-results-download";
+import { downloadSectionResultFiles, type SectionFileFormat } from "./section-results-download";
 
 type CardTarget = {
   resultSetId: string;
@@ -38,8 +50,20 @@ function openDownload(href: string) {
   window.open(href, "_blank", "noopener,noreferrer");
 }
 
+function classFileHref(target: CardTarget, file: "class-excel" | "marks-message") {
+  const query = new URLSearchParams({
+    set: target.resultSetId,
+    class: String(target.classLevel),
+    download: "1",
+    v: String(Date.now()),
+  });
+  return `${target.basePath ?? RESULTS_PATH}/${file}?${query}`;
+}
+
 /**
  * One Export control for class result sheets — keeps mobile toolbars usable.
+ * Results come as PDF or Excel, for the whole class or one file per section.
+ * The marks + message sheet is admin only.
  */
 export function ClassSheetExports({
   target,
@@ -55,9 +79,11 @@ export function ClassSheetExports({
   showExcel?: boolean;
 }) {
   const [printing, setPrinting] = useState<"results" | "cards" | null>(null);
-  const [savingSections, setSavingSections] = useState(false);
+  const [savingSections, setSavingSections] = useState<SectionFileFormat | null>(null);
   const disabled = !target;
   const basePath = target?.basePath ?? RESULTS_PATH;
+  // Public pages pass no target (basePath falls back to admin) — never show admin items there.
+  const isAdmin = target != null && basePath === RESULTS_PATH;
   const cardsHref = target ? rankCardHref(target, { format: "pdf" }) : "#";
   const cardsDownload = target ? rankCardHref(target, { format: "pdf", download: true }) : "#";
   const resultHref = target ? classResultHref(target, true) : "#";
@@ -88,6 +114,12 @@ export function ClassSheetExports({
       )
     : "report-cards.pdf";
 
+  const saveSections = (format: SectionFileFormat) => {
+    if (!target || savingSections) return;
+    setSavingSections(format);
+    void downloadSectionResultFiles(target, format).finally(() => setSavingSections(null));
+  };
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -106,71 +138,118 @@ export function ClassSheetExports({
           </Button>
         }
       />
-      <DropdownMenuContent align="end" className="min-w-52">
-        {showExcel && excelHref ? (
-          <>
-            <DropdownMenuItem onClick={() => openDownload(excelHref)}>
+      <DropdownMenuContent align="end" className="min-w-60">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Results · PDF</DropdownMenuLabel>
+          <DropdownMenuItem
+            disabled={disabled}
+            onClick={() => {
+              if (!target) return;
+              setPrinting("results");
+              printPdf(resultHref, () => setPrinting(null), resultName);
+            }}
+          >
+            {printing === "results" ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Printer className="size-4" />
+            )}
+            Print result PDF
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={disabled}
+            onClick={() => openDownload(resultHref)}
+            title="Single PDF with every section together"
+          >
+            <FileText className="size-4" />
+            Full class PDF
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={disabled || savingSections != null}
+            onClick={() => saveSections("pdf")}
+            title="Zip with one PDF per section"
+          >
+            {savingSections === "pdf" ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
               <FileDown className="size-4" />
-              Excel spreadsheet
+            )}
+            Section-wise PDFs (zip)
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Results · Excel</DropdownMenuLabel>
+          <DropdownMenuItem
+            disabled={disabled}
+            onClick={() => {
+              if (target) openDownload(classFileHref(target, "class-excel"));
+            }}
+            title="One sheet with every section, in class-rank order"
+          >
+            <FileSpreadsheet className="size-4" />
+            Full class Excel
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={disabled || savingSections != null}
+            onClick={() => saveSections("excel")}
+            title="Zip with one Excel file per section, in section-rank order"
+          >
+            {savingSections === "excel" ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="size-4" />
+            )}
+            Section-wise Excel (zip)
+          </DropdownMenuItem>
+          {showExcel && excelHref ? (
+            <DropdownMenuItem onClick={() => openDownload(excelHref)} title="The sheet as saved or uploaded">
+              <FileDown className="size-4" />
+              Saved sheet (Excel)
             </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuGroup>
+        {isAdmin ? (
+          <>
             <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Admin</DropdownMenuLabel>
+              <DropdownMenuItem
+                disabled={disabled}
+                onClick={() => {
+                  if (target) openDownload(classFileHref(target, "marks-message"));
+                }}
+                title="Every student with parent phone, exam date, marks and a ready message"
+              >
+                <MessageSquareText className="size-4" />
+                Marks + message (Excel)
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
           </>
         ) : null}
-        <DropdownMenuItem
-          disabled={disabled}
-          onClick={() => {
-            if (!target) return;
-            setPrinting("results");
-            printPdf(resultHref, () => setPrinting(null), resultName);
-          }}
-        >
-          {printing === "results" ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Printer className="size-4" />
-          )}
-          Print result PDF
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={disabled || savingSections}
-          onClick={() => {
-            if (!target || savingSections) return;
-            setSavingSections(true);
-            void downloadSectionResultsFolder(target).finally(() => setSavingSections(false));
-          }}
-          title="Pick a folder — saves schoolname-t5-class-6A-results.pdf and 6B separately"
-        >
-          {savingSections ? <Loader2 className="size-4 animate-spin" /> : <FileDown className="size-4" />}
-          Download section results
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={disabled}
-          onClick={() => openDownload(resultHref)}
-          title="Single PDF with every section together"
-        >
-          <FileText className="size-4" />
-          Download full class PDF
-        </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          disabled={disabled}
-          onClick={() => {
-            if (!target) return;
-            setPrinting("cards");
-            printPdf(cardsHref, () => setPrinting(null), cardsName);
-          }}
-        >
-          {printing === "cards" ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <Printer className="size-4" />
-          )}
-          Print report cards
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={disabled} onClick={() => openDownload(cardsDownload)}>
-          <Award className="size-4" />
-          Download report cards
-        </DropdownMenuItem>
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Report cards</DropdownMenuLabel>
+          <DropdownMenuItem
+            disabled={disabled}
+            onClick={() => {
+              if (!target) return;
+              setPrinting("cards");
+              printPdf(cardsHref, () => setPrinting(null), cardsName);
+            }}
+          >
+            {printing === "cards" ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Printer className="size-4" />
+            )}
+            Print report cards
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={disabled} onClick={() => openDownload(cardsDownload)}>
+            <Award className="size-4" />
+            Download report cards
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
         {omr ? (
           <>
             <DropdownMenuSeparator />

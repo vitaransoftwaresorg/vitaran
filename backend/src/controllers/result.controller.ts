@@ -14,6 +14,11 @@ import {
   getClassResultPdfBySection,
   getRankCards as getRankCardFiles,
 } from "../services/rank-card.service.js";
+import {
+  getClassMarksMessageExcel,
+  getClassResultExcel,
+  getClassSectionResultExcels,
+} from "../services/result-export.service.js";
 import type { ContentActor } from "../services/content-access.js";
 import type { SchoolAccountDto } from "../services/school.service.js";
 import type { TeacherAccountDto } from "../services/teacher.service.js";
@@ -170,7 +175,7 @@ function classResultPdfHandler(viewerOf: (res: Response) => ContentActor | Schoo
   };
 }
 
-/** Always a folder zip: one PDF per section (school-tN-class-6A-results.pdf, …). */
+/** Always a zip: one PDF per section (School-Class-6-A-Test-5-results.pdf, …). */
 function classSectionResultPdfHandler(
   viewerOf: (res: Response) => ContentActor | SchoolAccountDto | undefined,
 ): RequestHandler {
@@ -191,6 +196,41 @@ export const getTeacherClassResultPdf = classResultPdfHandler(signedInTeacher);
 export const getClassSectionResultPdfs = classSectionResultPdfHandler(() => undefined);
 export const getSchoolClassSectionResultPdfs = classSectionResultPdfHandler(signedInSchool);
 export const getTeacherClassSectionResultPdfs = classSectionResultPdfHandler(signedInTeacher);
+
+function classResultExcelHandler(
+  viewerOf: (res: Response) => ContentActor | SchoolAccountDto | undefined,
+): RequestHandler {
+  return async (req, res) => {
+    sendExcel(res, await getClassResultExcel(sheetParams(req.params), viewerOf(res)));
+  };
+}
+
+/** Zip: one .xlsx per section. */
+function classSectionResultExcelHandler(
+  viewerOf: (res: Response) => ContentActor | SchoolAccountDto | undefined,
+): RequestHandler {
+  return async (req, res) => {
+    const file = await getClassSectionResultExcels(sheetParams(req.params), viewerOf(res));
+    res
+      .type(file.type)
+      .set("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
+      .set("Cache-Control", "private, no-store")
+      .send(file.data);
+  };
+}
+
+export const getClassResultExcelFile = classResultExcelHandler(() => undefined);
+export const getSchoolClassResultExcel = classResultExcelHandler(signedInSchool);
+export const getTeacherClassResultExcel = classResultExcelHandler(signedInTeacher);
+
+export const getClassSectionResultExcelFiles = classSectionResultExcelHandler(() => undefined);
+export const getSchoolClassSectionResultExcels = classSectionResultExcelHandler(signedInSchool);
+export const getTeacherClassSectionResultExcels = classSectionResultExcelHandler(signedInTeacher);
+
+/** Admin only: marks + parent message sheet for the class. */
+export const getClassMarksMessageExcelFile: RequestHandler = async (req, res) => {
+  sendExcel(res, await getClassMarksMessageExcel(sheetParams(req.params)));
+};
 
 export const getRankCards = rankCardsHandler(() => undefined);
 export const getSchoolRankCards = rankCardsHandler(signedInSchool);
