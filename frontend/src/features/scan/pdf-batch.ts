@@ -147,14 +147,21 @@ async function poll() {
     }
 
     const next = job.next + status.items.length;
+    // Re-read after the request: a failed page fixed meanwhile (Confirm on page 16) must stay fixed.
+    const latest = getPdfJob() ?? job;
+    const readyPages = new Set(
+      getScanBatch().flatMap((preview) => (preview.pdfPage != null ? [preview.pdfPage] : [])),
+    );
     const incomingFailures = [...demotions, ...status.items]
       .map(failureFromItem)
       .filter((row): row is PdfFailure => row != null);
-    const byPage = new Map(job.failures.map((row) => [row.page, row]));
+    const byPage = new Map(latest.failures.map((row) => [row.page, row]));
     for (const row of incomingFailures) {
       // Prefer the latest message (e.g. “appears on 2 sheets” → “appears on 3 sheets”).
       byPage.set(row.page, row);
     }
+    // A page already in the ready list is never also a failed row (same OMR shown twice).
+    for (const page of readyPages) byPage.delete(page);
     // Keep same-registration duplicates consecutive (by roll, then page) — not mixed.
     const mergedFailures = [...byPage.values()].sort((a, b) => {
       const aDup =
@@ -178,12 +185,12 @@ async function poll() {
     ).length;
 
     setPdfJob({
-      ...job,
-      examPattern: status.examPattern ?? job.examPattern,
+      ...latest,
+      examPattern: status.examPattern ?? latest.examPattern,
       done: status.done,
       finished: status.finished && next >= status.done,
       next,
-      read: job.read + previews.length,
+      read: latest.read + previews.length,
       failures: mergedFailures,
       duplicates: duplicatePages,
     });

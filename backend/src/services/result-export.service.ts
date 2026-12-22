@@ -6,7 +6,13 @@ import { AppError } from "../utils/app-error.js";
 import { downloadFileName } from "../utils/download-file-name.js";
 import { foldRoll } from "../utils/result-columns.js";
 import type { ContentActor } from "./content-access.js";
-import { cardHasMarks, cardsForWholeClass, orderSections, type ClassCard } from "./rank-card.service.js";
+import {
+  cardHasMarks,
+  cardsForWholeClass,
+  orderSections,
+  programFacts,
+  type ClassCard,
+} from "./rank-card.service.js";
 import type { SchoolAccountDto } from "./school.service.js";
 
 type Viewer = ContentActor | SchoolAccountDto;
@@ -132,7 +138,12 @@ async function rankedClass(params: ResultSheetParams, viewer?: Viewer) {
 
 type Ranked = Awaited<ReturnType<typeof rankedClass>>;
 
-function resultSheetSpec(data: Ranked, cards: ClassCard[], label: string): SheetSpec {
+function resultSheetSpec(
+  data: Ranked,
+  cards: ClassCard[],
+  label: string,
+  scope: "class" | "section",
+): SheetSpec {
   const subjects = data.paperSubjects.map((paper) =>
     paper.max != null ? `${paper.label} (${paper.max})` : paper.label,
   );
@@ -143,6 +154,7 @@ function resultSheetSpec(data: Ranked, cards: ClassCard[], label: string): Sheet
     "Reg No",
     "Student Name",
     "Class-Sec",
+    "Program",
     ...subjects,
     data.classTotalMax != null ? `Total (${data.classTotalMax})` : "Total",
     "Percentage",
@@ -154,18 +166,20 @@ function resultSheetSpec(data: Ranked, cards: ClassCard[], label: string): Sheet
     card.student.rollNo || null,
     card.student.name,
     card.student.classLabel,
+    card.programName || null,
     ...(card.paperMarks ?? data.paperSubjects.map(() => null)).map((marks) => round2(marks) ?? "-"),
     round2(card.total),
     card.percentage != null ? `${card.percentage}%` : null,
   ]);
   const { first } = data;
+  const facts = programFacts(cards, { joinAll: scope === "class" });
   return {
     name: label,
-    title: [first.schoolName, first.programName, label, `Test ${first.testNumber}`, first.testId ? `Test ID ${first.testId}` : null]
+    title: [first.schoolName, facts.programName, label, `Test ${first.testNumber}`, facts.testId ? `Test ID ${facts.testId}` : null]
       .filter(Boolean)
       .join("  |  "),
     headers,
-    widths: [6, 8, 8, 11, 30, 11, ...subjects.map(() => 12), 11, 11],
+    widths: [6, 8, 8, 11, 30, 11, 16, ...subjects.map(() => 12), 11, 11],
     leftAligned: ["Student Name"],
     rows,
   };
@@ -176,11 +190,12 @@ export async function getClassResultExcel(params: ResultSheetParams, viewer?: Vi
   const data = await rankedClass(params, viewer);
   const cards = data.withMarks.slice().sort(byRank((card) => card.classRank));
   const workbook = new ExcelJS.Workbook();
-  addStyledSheet(workbook, resultSheetSpec(data, cards, `Class ${params.classLevel}`), new Set());
+  addStyledSheet(workbook, resultSheetSpec(data, cards, `Class ${params.classLevel}`, "class"), new Set());
+  const facts = programFacts(cards, { joinAll: true });
   return {
     data: await workbookBuffer(workbook),
     fileName: downloadFileName(
-      ["Results", data.first.schoolName, data.first.programName, `Class-${params.classLevel}`, `Test-${data.resultSet.testNumber}`, data.first.testId],
+      ["Results", data.first.schoolName, facts.programName, `Class-${params.classLevel}`, `Test-${data.resultSet.testNumber}`, facts.testId],
       "xlsx",
     ),
   };
@@ -196,7 +211,11 @@ export async function getClassSectionResultExcels(params: ResultSheetParams, vie
   for (const { section, cards, prefix } of groupBySection(data.withMarks)) {
     const ranked = cards.slice().sort(byRank((card) => card.sectionRank ?? card.classRank));
     const workbook = new ExcelJS.Workbook();
-    addStyledSheet(workbook, resultSheetSpec(data, ranked, `Class ${params.classLevel}-${section}`), new Set());
+    addStyledSheet(
+      workbook,
+      resultSheetSpec(data, ranked, `Class ${params.classLevel}-${section}`, "section"),
+      new Set(),
+    );
     zip.file(
       downloadFileName(
         [prefix, data.first.schoolName, `Class-${params.classLevel}`, section, testTag, "results"],
@@ -286,6 +305,7 @@ export async function getClassMarksMessageExcel(params: ResultSheetParams) {
     "S.No",
     "Class",
     "Section",
+    "Program",
     "Reg No",
     "Student Name",
     "Parent Name",
@@ -299,7 +319,7 @@ export async function getClassMarksMessageExcel(params: ResultSheetParams) {
     "Status",
     "Message",
   ];
-  const widths = [6, 7, 10, 11, 30, 18, 13, 11, 13, 7, ...subjects.map(() => 10), 11, 11, 10, 34];
+  const widths = [6, 7, 10, 16, 11, 30, 18, 13, 11, 13, 7, ...subjects.map(() => 10), 11, 11, 10, 34];
 
   // Section A first, then B…; registration order inside each section.
   const byRoll = cards.slice().sort((a, b) => {
@@ -311,6 +331,11 @@ export async function getClassMarksMessageExcel(params: ResultSheetParams) {
   });
   const ordered = groupBySection(byRoll).flatMap((group) => group.cards);
 
+  const testIdOf = (card: ClassCard) => {
+    const roll = foldRoll(card.student.rollNo);
+    return (roll ? scanByRoll.get(roll)?.testId : "") || card.testId || testId;
+  };
+
   const rowFor = (card: ClassCard, serial: number): Cell[] => {
     const roll = foldRoll(card.student.rollNo);
     const parent = roll ? parents.get(roll) : undefined;
@@ -321,11 +346,12 @@ export async function getClassMarksMessageExcel(params: ResultSheetParams) {
       serial,
       params.classLevel,
       card.section,
+      card.programName || null,
       card.student.rollNo || null,
       card.student.name,
       parent?.parentName || null,
       parent?.parentPhone || null,
-      scan?.testId || card.testId || testId || null,
+      testIdOf(card) || null,
       examDate || null,
     ];
     if (!appeared) {
@@ -363,10 +389,22 @@ export async function getClassMarksMessageExcel(params: ResultSheetParams) {
   };
 
   const schoolName = resultSet.school.name;
-  const titleFor = (label: string) =>
-    [schoolName, label, `Test ${resultSet.testNumber}`, testId ? `Test ID ${testId}` : null, classExamDate ? `Date of Examination ${classExamDate}` : null, "Marks + message"]
+  // Each section names its own program and Test ID (6-A New Advanced, 6-B New Integrated).
+  const titleFor = (label: string, group: ClassCard[]) => {
+    const programs = [...new Set(group.map((card) => card.programName.trim()).filter(Boolean))].join(" / ");
+    const testIds = [...new Set(group.map(testIdOf).filter(Boolean))].join(" / ");
+    return [
+      schoolName,
+      programs,
+      label,
+      `Test ${resultSet.testNumber}`,
+      testIds ? `Test ID ${testIds}` : null,
+      classExamDate ? `Date of Examination ${classExamDate}` : null,
+      "Marks + message",
+    ]
       .filter(Boolean)
       .join("  |  ");
+  };
 
   const workbook = new ExcelJS.Workbook();
   const used = new Set<string>();
@@ -380,7 +418,7 @@ export async function getClassMarksMessageExcel(params: ResultSheetParams) {
     {
       ...base,
       name: `Class ${params.classLevel}`,
-      title: titleFor(`Class ${params.classLevel}`),
+      title: titleFor(`Class ${params.classLevel}`, ordered),
       rows: ordered.map((card, index) => rowFor(card, index + 1)),
     },
     used,
@@ -393,7 +431,7 @@ export async function getClassMarksMessageExcel(params: ResultSheetParams) {
         {
           ...base,
           name: `${params.classLevel}-${section}`,
-          title: titleFor(`Class ${params.classLevel}-${section}`),
+          title: titleFor(`Class ${params.classLevel}-${section}`, sectionCards),
           rows: sectionCards.map((card, index) => rowFor(card, index + 1)),
         },
         used,

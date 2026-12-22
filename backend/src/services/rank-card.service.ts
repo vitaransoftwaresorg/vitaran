@@ -375,6 +375,38 @@ export function orderSections(cards: ClassCard[]) {
   return { sections, numbered: sections.some((name, index) => name !== byName[index]) };
 }
 
+function mostCommon(values: string[]) {
+  const counts = new Map<string, number>();
+  for (const value of values) if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+}
+
+/**
+ * Program + Test ID for a group of cards. Sections can sit on different programs
+ * (6-A New Advanced, 6-B New Integrated), so never take them from the class's first card.
+ * A whole class lists every program: "New Advanced / New Integrated".
+ */
+export function programFacts(
+  cards: ClassCard[],
+  options: { joinAll?: boolean } = {},
+): { programName: string; testId: string } {
+  if (!options.joinAll) {
+    return {
+      programName: mostCommon(cards.map((card) => card.programName.trim())),
+      testId: mostCommon(cards.map((card) => card.testId.trim())),
+    };
+  }
+  // Section order (A's program first), each section's own program / Test ID.
+  const perSection = orderSections(cards).sections.map((section) =>
+    programFacts(cards.filter((card) => card.section === section)),
+  );
+  const unique = (list: string[]) => [...new Set(list.filter(Boolean))].join(" / ");
+  return {
+    programName: unique(perSection.map((row) => row.programName)),
+    testId: unique(perSection.map((row) => row.testId)),
+  };
+}
+
 export function cardHasMarks(card: RankCardData) {
   return card.total != null || card.subjects.some((row) => row.marks != null);
 }
@@ -453,13 +485,14 @@ export async function getClassResultPdf(params: ResultSheetParams, viewer?: View
   const withMarks = cards.filter((card) => card.total != null || card.subjects.some((row) => row.marks != null));
   if (!withMarks.length) throw new AppError(404, "No results saved for this class yet");
   const first = withMarks[0]!;
+  const facts = programFacts(withMarks, { joinAll: true });
   const data = await renderClassResultPdf(
     {
       schoolName: first.schoolName,
-      programName: first.programName,
+      programName: facts.programName,
       classLevel: params.classLevel,
       testNumber: first.testNumber,
-      testId: first.testId,
+      testId: facts.testId,
       // Class sheet keeps every paper subject; per-student gaps show as "-".
       subjects: paperSubjects.map((subject) => ({ label: subject.label, max: subject.max })),
       totalMax: classTotalMax,
@@ -483,10 +516,10 @@ export async function getClassResultPdf(params: ResultSheetParams, viewer?: View
       [
         "Results",
         first.schoolName,
-        first.programName,
+        facts.programName,
         `Class-${params.classLevel}`,
         `Test-${resultSet.testNumber}`,
-        first.testId,
+        facts.testId,
       ],
       "pdf",
     ),
@@ -538,13 +571,14 @@ export async function getClassResultPdfBySection(params: ResultSheetParams, view
       if (ra !== rb) return ra - rb;
       return (b.total ?? 0) - (a.total ?? 0);
     });
+    const facts = programFacts(sectionCards);
     const pdf = await renderClassResultPdf(
       {
         schoolName: first.schoolName,
-        programName: first.programName,
+        programName: facts.programName,
         classLevel: params.classLevel,
         testNumber: first.testNumber,
-        testId: first.testId,
+        testId: facts.testId,
         sectionLabel: section,
         subjects,
         totalMax: classTotalMax,
