@@ -92,6 +92,15 @@ function buildRows(batch: ScanPreview[], failures: PdfFailure[]): UnifiedRow[] {
   });
 }
 
+type RowFilter = "all" | "ready" | "failed" | "duplicates";
+
+function rowMatches(row: UnifiedRow, filter: RowFilter) {
+  if (filter === "all") return true;
+  if (filter === "ready") return row.kind === "ready";
+  if (row.kind !== "failed") return false;
+  return filter === "failed" || isDuplicateRollError(row.failure.message);
+}
+
 /** Failed (red) + ready (green) in one table — Save one or Save all. */
 export function ScanSheetTable({
   portal,
@@ -116,7 +125,9 @@ export function ScanSheetTable({
   onSaveAll: () => void;
   onOpenReview: (index: number) => void;
 }) {
-  const rows = useMemo(() => buildRows(batch, failures), [batch, failures]);
+  const allRows = useMemo(() => buildRows(batch, failures), [batch, failures]);
+  const [filter, setFilter] = useState<RowFilter>("all");
+  const rows = useMemo(() => allRows.filter((row) => rowMatches(row, filter)), [allRows, filter]);
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const [savingPage, setSavingPage] = useState<number | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
@@ -332,6 +343,13 @@ export function ScanSheetTable({
 
   const readyCount = batch.length;
   const failedCount = failures.length;
+  const duplicateCount = failures.filter((failure) => isDuplicateRollError(failure.message)).length;
+  const filterTabs: { id: RowFilter; label: string; count: number; tone: string }[] = [
+    { id: "all", label: "All", count: readyCount + failedCount, tone: "text-neutral-900" },
+    { id: "ready", label: "Ready", count: readyCount, tone: "text-emerald-800" },
+    { id: "failed", label: "Failed", count: failedCount, tone: "text-red-700" },
+    { id: "duplicates", label: "Duplicates", count: duplicateCount, tone: "text-amber-700" },
+  ];
   const editingItem =
     editingPreviewId == null
       ? null
@@ -353,15 +371,25 @@ export function ScanSheetTable({
     <div className="flex min-h-0 flex-1 flex-col">
       {(readyCount > 0 || failedCount > 0) && !savingAll ? (
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-100 bg-neutral-50/60 px-4 py-2">
-          <p className="text-sm text-neutral-600">
-            {readyCount > 0 ? (
-              <span className="font-semibold text-emerald-800">{readyCount} ready</span>
-            ) : null}
-            {readyCount > 0 && failedCount > 0 ? <span className="text-neutral-300"> · </span> : null}
-            {failedCount > 0 ? (
-              <span className="font-semibold text-red-700">{failedCount} failed</span>
-            ) : null}
-          </p>
+          <div role="tablist" className="inline-flex flex-wrap rounded-lg bg-neutral-200/70 p-0.5">
+            {filterTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={filter === tab.id}
+                onClick={() => setFilter(tab.id)}
+                className={cn(
+                  "rounded-md px-2.5 py-1 text-xs font-semibold transition-colors",
+                  filter === tab.id
+                    ? cn("bg-white shadow-sm", tab.tone)
+                    : "text-neutral-500 hover:text-neutral-800",
+                )}
+              >
+                {tab.label} <span className="tabular-nums">({tab.count})</span>
+              </button>
+            ))}
+          </div>
           {readyCount > 0 ? (
             <Button
               type="button"
@@ -409,6 +437,13 @@ export function ScanSheetTable({
             </tr>
           </thead>
           <tbody>
+            {rows.length === 0 && allRows.length > 0 ? (
+              <tr>
+                <td colSpan={5} className="px-2 py-8 text-center text-sm text-neutral-500">
+                  No {filter === "duplicates" ? "duplicate" : filter} sheets.
+                </td>
+              </tr>
+            ) : null}
             {rows.map((row) => {
               if (row.kind === "ready") {
                 const item = row.item;
