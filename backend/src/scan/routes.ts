@@ -310,7 +310,7 @@ function omrRouter(contextOf: (res: Response) => scanService.ScanContext) {
     const testId = z
       .string()
       .trim()
-      .regex(/^\d{6,7}$/, "Test ID must be 6 or 7 digits")
+      .regex(/^\d{6,8}$/, "Test ID must be 6 to 8 digits")
       .parse(req.params.testId);
     sendSuccess(res, await scanService.checkTestId(contextOf(res), testId));
   });

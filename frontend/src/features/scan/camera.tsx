@@ -122,9 +122,8 @@ export async function asJpegFile(source: Blob) {
   return new File([blob], "omr.jpg", { type: "image/jpeg" });
 }
 
-const TEST_ID_MIN_LENGTH = 6;
-const TEST_ID_MAX_LENGTH = 7;
-const TEST_ID_PATTERN = /^\d{6,7}$/;
+const TEST_ID_MAX_LENGTH = 8;
+const TEST_ID_PATTERN = /^\d{6,8}$/;
 const testIdInput = (value: string) => value.replace(/\D/g, "").slice(0, TEST_ID_MAX_LENGTH);
 
 /** Admin OMR picker: platform answers (not a school override). */
@@ -184,10 +183,10 @@ export function ScanCamera({
    * Admin only when school keys exist for the test ID.
    * `null` = not chosen yet; platform sentinel = platform key; else school key id.
    */
-  const [schoolKeyPick, setSchoolKeyPick] = useState<string | null>(
+  const [schoolKeyPickRaw, setSchoolKeyPick] = useState<string | null>(
     () => getOmScanSetup().schoolKeyPick,
   );
-  const [programKeyPick, setProgramKeyPick] = useState<string | null>(
+  const [programKeyPickRaw, setProgramKeyPick] = useState<string | null>(
     () => getOmScanSetup().programKeyPick,
   );
   const [rollError, setRollError] = useState<string | null>(null);
@@ -200,6 +199,13 @@ export function ScanCamera({
   const testComplete = TEST_ID_PATTERN.test(enteredTest);
   const checked = testComplete && testCheck?.value === enteredTest ? testCheck : null;
   const programKeys = portal === "admin" && checked?.ok ? (checked.programKeys ?? []) : [];
+  // Once the check finishes, a pick that is no longer offered counts as not chosen.
+  const programKeyPick =
+    checked?.ok &&
+    programKeyPickRaw != null &&
+    !programKeys.some((row) => row.id === programKeyPickRaw)
+      ? null
+      : programKeyPickRaw;
   const showProgramKeyPicker = programKeys.length > 1;
   const selectedProgramKey =
     showProgramKeyPicker && programKeyPick && programKeys.some((row) => row.id === programKeyPick)
@@ -215,6 +221,13 @@ export function ScanCamera({
           (row) => !selectedProgramCode || row.programCode === selectedProgramCode,
         )
       : [];
+  const schoolKeyPick =
+    checked?.ok &&
+    schoolKeyPickRaw != null &&
+    schoolKeyPickRaw !== SCHOOL_KEY_PLATFORM &&
+    !schoolKeys.some((row) => row.id === schoolKeyPickRaw)
+      ? null
+      : schoolKeyPickRaw;
   // Show Platform/School picker when this test ID has at least one school key.
   const showSchoolKeyPicker = schoolKeys.length >= 1;
   const selectedSchoolKey =
@@ -288,25 +301,10 @@ export function ScanCamera({
     setOmScanSetup({ schoolKeyPick, programKeyPick });
   }, [schoolKeyPick, programKeyPick]);
 
-  useEffect(() => {
-    // Wait until this test ID check finishes. schoolKeys is empty while it is pending.
-    if (!checked?.ok) return;
-    if (schoolKeyPick == null || schoolKeyPick === SCHOOL_KEY_PLATFORM) return;
-    if (schoolKeys.some((row) => row.id === schoolKeyPick)) return;
-    setSchoolKeyPick(null);
-  }, [checked?.ok, schoolKeyPick, schoolKeys]);
-
-  useEffect(() => {
-    if (!checked?.ok) return;
-    if (programKeyPick == null) return;
-    if (programKeys.some((row) => row.id === programKeyPick)) return;
-    setProgramKeyPick(null);
-  }, [checked?.ok, programKeyPick, programKeys]);
-
-  /** Every scan and upload needs a 6–7 digit test ID that has an answer key. Returns keys when ok. */
+  /** Every scan and upload needs a 6–8 digit test ID that has an answer key. Returns keys when ok. */
   async function verifyTestId(): Promise<false | TestIdCheck["keys"]> {
     if (!testComplete) {
-      toast.error("Enter the 6-digit test ID from the answer key first.");
+      toast.error("Enter the test ID from the answer key first.");
       return false;
     }
     if (showProgramKeyPicker && programKeyPick == null) {
@@ -484,10 +482,10 @@ export function ScanCamera({
         : null;
 
   const testHint = !enteredTest ? (
-    <p className="text-[11px] text-neutral-500">Enter the 6-digit test ID first, then upload.</p>
+    <p className="text-[11px] text-neutral-500">Enter the test ID first, then upload.</p>
   ) : !testComplete ? (
     <p className="text-[11px] text-neutral-500">
-      Enter 6–7 digits ({enteredTest.length}/{TEST_ID_MAX_LENGTH})
+      Enter 6–8 digits ({enteredTest.length}/{TEST_ID_MAX_LENGTH})
     </p>
   ) : !checked ? (
     <p className="flex items-center gap-1.5 text-[11px] text-neutral-500">
@@ -820,7 +818,7 @@ export function ScanCamera({
               maxLength={TEST_ID_MAX_LENGTH}
               value={testId}
               disabled={busy}
-              placeholder="6–7 digits, as on the OMR"
+              placeholder="6–8 digits, as on the OMR"
               className="h-11 rounded-xl px-3.5 text-base tracking-widest tabular-nums"
               onChange={(event) => onTestId?.(testIdInput(event.currentTarget.value))}
             />
@@ -887,7 +885,7 @@ export function ScanCamera({
 
   function openCamera() {
     if (!testComplete) {
-      toast.error("Enter the 6-digit test ID from the answer key first.");
+      toast.error("Enter the test ID from the answer key first.");
       return;
     }
     if (!checked) {
@@ -944,7 +942,7 @@ export function ScanCamera({
             maxLength={TEST_ID_MAX_LENGTH}
             value={testId}
             disabled={busy}
-            placeholder="6–7 digits, as on the OMR"
+            placeholder="6–8 digits, as on the OMR"
             className="h-11 rounded-xl px-3.5 text-base tracking-widest tabular-nums"
             onChange={(event) => onTestId?.(testIdInput(event.target.value))}
           />
