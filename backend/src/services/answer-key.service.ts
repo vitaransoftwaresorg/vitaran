@@ -29,7 +29,7 @@ import { isRegradeRunningForKey, regradeScansForKey, scoringFingerprint } from "
 import { AppError } from "../utils/app-error.js";
 import { notifyContentChanged } from "../utils/content-events.js";
 import { downloadFileName } from "../utils/download-file-name.js";
-import { enteredTestId } from "../utils/test-id.js";
+import { enteredTestId, testIdRuleError } from "../utils/test-id.js";
 import { renderAnswerKeyPdf } from "./answer-key.pdf.js";
 import { buildAnswerKeyAccessFilter, contentSchool, type ContentActor } from "./content-access.js";
 import { getObject } from "./object-storage.js";
@@ -141,6 +141,29 @@ const classLevelIssue = (message: string) =>
 type TestIdScope =
   | { schoolId: string; sectionId: string | null }
   | { programCode: string };
+
+/**
+ * Length = class digits + 5 (regular) or + 6 (customized).
+ * Unchanged legacy IDs on the same type and class are left alone.
+ */
+function assertTestIdFitsType(
+  testId: string | undefined,
+  type: SchoolType,
+  classLevel: number,
+  existing?: { testId: string | null; type: SchoolType; classLevel: number },
+) {
+  if (!testId) return;
+  if (
+    existing &&
+    existing.testId === testId &&
+    existing.type === type &&
+    existing.classLevel === classLevel
+  ) {
+    return;
+  }
+  const message = testIdRuleError(testId, type, classLevel);
+  if (message) throw new AppError(400, message, [{ path: ["testId"], message }]);
+}
 
 /**
  * Platform keys: one shared key per test ID + program.
@@ -593,6 +616,7 @@ async function blankKeyFields(
 export async function uploadAnswerKey({ schoolId, program, ...meta }: UploadAnswerKeyQuery) {
   const resolvedSchoolId = await resolveSchoolId(meta.type, schoolId);
   await assertProgramClass(meta.type, program, meta.classLevel, resolvedSchoolId);
+  assertTestIdFitsType(meta.testId, meta.type, meta.classLevel);
   await assertUniqueTestId(
     meta.testId,
     undefined,
@@ -635,6 +659,12 @@ export async function updateAnswerKey(id: string, { schoolId, program, ...meta }
   if (!existing) throw new AppError(404, "Answer key not found");
   const resolvedSchoolId = await resolveSchoolId(meta.type, schoolId);
   await assertProgramClass(meta.type, program, meta.classLevel, resolvedSchoolId);
+  assertTestIdFitsType(
+    meta.testId ?? existing.testId ?? undefined,
+    meta.type,
+    meta.classLevel,
+    existing,
+  );
   await assertUniqueTestId(
     meta.testId,
     id,
@@ -1019,6 +1049,7 @@ export async function setAnswerKeyTestId(id: string, testId: string) {
   const existing = await answerKeyRepository.findAnswerKeyById(id);
   if (!existing) throw new AppError(404, "Answer key not found");
   assertAnswerKeyEditable(existing, testId);
+  assertTestIdFitsType(testId, existing.type, existing.classLevel, existing);
   if (testId !== existing.testId) {
     await assertUniqueTestId(testId, id, testIdScope(existing));
   }
@@ -1076,6 +1107,12 @@ export async function saveAnswerKeyAnswers(id: string, input: SaveAnswerKeyAnswe
     ]);
   }
   assertAnswerKeyEditable(existing, nextTestId);
+  assertTestIdFitsType(
+    enteredTestId(nextTestId) || undefined,
+    existing.type,
+    existing.classLevel,
+    existing,
+  );
   if (nextTestId !== existing.testId) {
     await assertUniqueTestId(nextTestId, id, testIdScope(existing));
   }

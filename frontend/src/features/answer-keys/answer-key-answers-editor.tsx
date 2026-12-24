@@ -43,7 +43,13 @@ import { AnswerKeyPdfActions } from "./answer-key-pdf-actions";
 import { ANSWER_KEYS_PATH, SCHOOL_KEYS_PATH } from "./constants";
 import { readAnswerKeysReturnHref, readSchoolKeysReturnHref } from "./drive-path";
 import { answerKeyPublishKind, answerKeyPublishMessages } from "./publish-copy";
-import { enteredTestId, TEST_ID_LENGTH, TEST_ID_MESSAGE, TEST_ID_PATTERN, testIdDigits } from "./test-id";
+import {
+  enteredTestId,
+  testIdDigitsFor,
+  testIdLengthFor,
+  testIdPlaceholderFor,
+  testIdRuleError,
+} from "./test-id";
 import { TestIdStatus, useTestIdCheck } from "./test-id-status";
 
 const OPTIONS: AnswerOption[] = ["A", "B", "C", "D"];
@@ -397,7 +403,11 @@ export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }:
   const [published, setPublished] = useState(() => Boolean(answerKey.published));
   const publishCopy = answerKeyPublishMessages(answerKeyPublishKind(answerKey));
   const locked = readOnly || omrLocked;
-  const testIdCheck = useTestIdCheck(locked ? "" : testId, answerKey.id);
+  const testIdCheck = useTestIdCheck(locked ? "" : testId, answerKey.id, {
+    type: answerKey.type,
+    classLevel: answerKey.classLevel,
+    savedTestId: enteredTestId(answerKey.testId),
+  });
   const fileRef = useRef<HTMLInputElement>(null);
   const [templateBusy, setTemplateBusy] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -645,8 +655,14 @@ export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }:
       return false;
     }
     const nextTestId = testId.trim();
-    if (!TEST_ID_PATTERN.test(nextTestId)) {
-      toast.error(TEST_ID_MESSAGE);
+    const testIdError =
+      nextTestId && nextTestId === enteredTestId(answerKey.testId)
+        ? null
+        : nextTestId
+          ? testIdRuleError(nextTestId, answerKey.type, answerKey.classLevel)
+          : "Enter the test ID.";
+    if (testIdError) {
+      toast.error(testIdError);
       document.querySelector<HTMLInputElement>('[aria-label="Test ID"]')?.focus();
       return false;
     }
@@ -915,14 +931,31 @@ export function AnswerKeyAnswersEditor({ answerKey, heading, readOnly = false }:
                     disabled={pending || locked}
                     inputMode="numeric"
                     autoComplete="off"
-                    maxLength={TEST_ID_LENGTH}
-                    placeholder="6 or 7 digits"
+                    maxLength={testIdLengthFor(answerKey.type, answerKey.classLevel)}
+                    placeholder={testIdPlaceholderFor(answerKey.type, answerKey.classLevel)}
                     aria-label="Test ID"
-                    aria-invalid={testIdCheck.state === "taken" ? true : undefined}
+                    aria-invalid={
+                      testIdCheck.state === "taken" || testIdCheck.state === "error" ? true : undefined
+                    }
                     className="h-9 w-full max-w-40 bg-white font-mono text-sm tracking-widest tabular-nums"
-                    onChange={(event) => setTestId(testIdDigits(event.currentTarget.value))}
+                    onChange={(event) =>
+                      setTestId(
+                        testIdDigitsFor(
+                          event.currentTarget.value,
+                          answerKey.type,
+                          answerKey.classLevel,
+                        ),
+                      )
+                    }
                   />
-                  {!locked ? <TestIdStatus check={testIdCheck} length={testId.trim().length} /> : null}
+                  {!locked ? (
+                    <TestIdStatus
+                      check={testIdCheck}
+                      length={testId.trim().length}
+                      type={answerKey.type}
+                      classLevel={answerKey.classLevel}
+                    />
+                  ) : null}
                 </div>
               </td>
               <td className="px-4 py-3">

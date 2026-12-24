@@ -18,7 +18,7 @@ import { updateAnswerKeyAction, createAnswerKeyFormAction } from "./actions";
 import { ANSWER_KEYS_PATH } from "./constants";
 import type { AnswerKeyFormState, AnswerKeyFormValues } from "./schema";
 import type { AnswerKeySchoolOption } from "./school-options";
-import { enteredTestId, TEST_ID_LENGTH, testIdDigits } from "./test-id";
+import { enteredTestId, testIdDigitsFor, testIdLengthFor, testIdPlaceholderFor } from "./test-id";
 import { TestIdStatus, useTestIdCheck } from "./test-id-status";
 import {
   classItemsFromLevels,
@@ -98,7 +98,16 @@ function FormFields({ schools, programs, answerKey, values, errors, message, pen
   const [current, setCurrent] = useState(values);
   const customized = current.type === "CUSTOMIZED";
   const testId = current.testId ?? "";
-  const testIdCheck = useTestIdCheck(testId, answerKey?.id);
+  const testIdCheck = useTestIdCheck(testId, answerKey?.id, {
+    type: current.type,
+    classLevel: current.classLevel,
+    savedTestId:
+      answerKey &&
+      answerKey.type === current.type &&
+      String(answerKey.classLevel) === String(current.classLevel)
+        ? enteredTestId(answerKey.testId)
+        : undefined,
+  });
 
   const selectedProgram = useMemo(
     () => programs.find((program) => program.code === current.program) ?? null,
@@ -241,17 +250,31 @@ function FormFields({ schools, programs, answerKey, values, errors, message, pen
               name="testId"
               inputMode="numeric"
               autoComplete="off"
-              placeholder="6 or 7 digits, e.g. 626304"
+              placeholder={testIdPlaceholderFor(current.type, current.classLevel)}
               value={testId}
-              onChange={(event) => setField("testId", testIdDigits(event.currentTarget.value))}
-              aria-invalid={errors.testId?.length || testIdCheck.state === "taken" ? true : undefined}
-              maxLength={TEST_ID_LENGTH}
+              onChange={(event) =>
+                setField(
+                  "testId",
+                  testIdDigitsFor(event.currentTarget.value, current.type, current.classLevel),
+                )
+              }
+              aria-invalid={
+                errors.testId?.length || testIdCheck.state === "taken" || testIdCheck.state === "error"
+                  ? true
+                  : undefined
+              }
+              maxLength={testIdLengthFor(current.type, current.classLevel)}
               className="h-11 rounded-lg border-neutral-200 bg-white px-3.5 font-mono text-sm tracking-widest tabular-nums shadow-xs hover:border-brand-300 focus-visible:border-brand-600 focus-visible:ring-brand-600/15"
             />
             {errors.testId?.length && testId === (values.testId ?? "") ? (
               <FieldError>{errors.testId[0]}</FieldError>
             ) : (
-              <TestIdStatus check={testIdCheck} length={testId.length} />
+              <TestIdStatus
+                check={testIdCheck}
+                length={testId.length}
+                type={current.type}
+                classLevel={current.classLevel}
+              />
             )}
           </div>
           <SelectField

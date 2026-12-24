@@ -8,7 +8,7 @@ import { programLabel } from "@/features/schools/constants";
 import type { TestIdAvailability } from "@/types/answer-key";
 import { checkAnswerKeyTestIdAction } from "./actions";
 import { ANSWER_KEYS_PATH, SCHOOL_KEYS_PATH } from "./constants";
-import { TEST_ID_MAX_LENGTH, TEST_ID_MIN_LENGTH, TEST_ID_PATTERN } from "./test-id";
+import { testIdHintFor, testIdLengthFor, testIdLengthsFor, testIdRuleError } from "./test-id";
 
 type CheckResult = { value: string } & (({ ok: true } & TestIdAvailability) | { ok: false; message: string });
 
@@ -18,14 +18,28 @@ export type TestIdCheck =
   | { state: "taken"; usedBy: NonNullable<TestIdAvailability["usedBy"]> }
   | { state: "error"; message: string };
 
+type TestIdRule = {
+  type?: string;
+  classLevel?: number | string;
+  /** Keeps an older ID valid while it is unchanged. */
+  savedTestId?: string;
+};
+
 /**
- * Checks a test ID as soon as 6 or 7 digits are in.
- * `exceptId` is the key being edited (own row ignored). School keys may share a
- * platform test ID; platform keys stay unique among platform keys only.
+ * Checks a test ID once it has the right length for the key type and class
+ * (class digits + 5 regular, + 6 customized). `exceptId` is the key being edited (own row ignored).
+ * School keys may share a platform test ID; platform keys stay unique among platform keys only.
  */
-export function useTestIdCheck(testId: string, exceptId?: string): TestIdCheck {
+export function useTestIdCheck(
+  testId: string,
+  exceptId?: string,
+  { type, classLevel, savedTestId }: TestIdRule = {},
+): TestIdCheck {
   const value = testId.trim();
-  const complete = TEST_ID_PATTERN.test(value);
+  const complete =
+    Boolean(value) &&
+    ((savedTestId != null && value === savedTestId) ||
+      testIdRuleError(value, type, classLevel) === null);
   const [result, setResult] = useState<CheckResult | null>(null);
 
   useEffect(() => {
@@ -43,24 +57,35 @@ export function useTestIdCheck(testId: string, exceptId?: string): TestIdCheck {
   }, [value, complete, exceptId]);
 
   if (!value) return { state: "empty" };
-  if (!complete) return { state: "typing" };
+  if (!complete) {
+    return value.length >= testIdLengthFor(type, classLevel)
+      ? { state: "error", message: testIdRuleError(value, type, classLevel) ?? "Invalid test ID." }
+      : { state: "typing" };
+  }
   if (result?.value !== value) return { state: "checking" };
   if (!result.ok) return { state: "error", message: result.message };
   return result.available || !result.usedBy ? { state: "available" } : { state: "taken", usedBy: result.usedBy };
 }
 
-export function TestIdStatus({ check, length }: { check: TestIdCheck; length: number }) {
+export function TestIdStatus({
+  check,
+  length,
+  type,
+  classLevel,
+}: {
+  check: TestIdCheck;
+  length: number;
+  type?: string;
+  classLevel?: number | string;
+}) {
+  const max = testIdLengthFor(type, classLevel);
   switch (check.state) {
     case "empty":
-      return (
-        <p className="text-xs text-neutral-500">
-          Enter the 6- or 7-digit test ID printed on the OMR sheets.
-        </p>
-      );
+      return <p className="text-xs text-neutral-500">{testIdHintFor(type, classLevel)}</p>;
     case "typing":
       return (
         <p className="text-xs text-neutral-500 tabular-nums">
-          Enter {TEST_ID_MIN_LENGTH}–{TEST_ID_MAX_LENGTH} digits ({length}/{TEST_ID_MAX_LENGTH})
+          Enter {testIdLengthsFor(type, classLevel).join(" or ")} digits ({length}/{max})
         </p>
       );
     case "checking":
