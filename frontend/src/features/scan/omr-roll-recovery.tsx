@@ -21,6 +21,7 @@ import {
   isNoStudentRollError,
   isSharedBlankRoll,
   isStudentMismatchError,
+  isUnnamedStudent,
   normalizeRollNo,
   ROLL_LENGTH,
   rollInput,
@@ -59,7 +60,8 @@ function matchLabel(student: OmrStudentMatch) {
     student.sectionName ? `-${student.sectionName}` : ""
   }`;
   const program = student.programName ? ` · ${student.programName}` : "";
-  return `${student.name} · ${classLabel}${program} · ${student.schoolName}`;
+  const name = isUnnamedStudent(student.name) ? "No name yet" : student.name;
+  return `${name} · ${classLabel}${program} · ${student.schoolName}`;
 }
 
 function pickDefaultSectionId(sections: OmrWalkInSection[]) {
@@ -98,61 +100,69 @@ export function OmrRollRecovery({
     : noStudent
       ? noStudentRoll || initialRollNo
       : initialRollNo;
-  const seedName = initialStudentName.trim();
-  const [rollNo, setRollNo] = useState(() => rollInput(seedRoll));
-  const [studentName, setStudentName] = useState(() => seedName);
-  const [matches, setMatches] = useState<OmrStudentMatch[]>(initialMatches);
-  const [selectedId, setSelectedId] = useState<string | null>(
-    initialMatches.length === 1 ? initialMatches[0]!.id : null,
-  );
-  const [lookupError, setLookupError] = useState<string | null>(null);
-  const [lookingUp, setLookingUp] = useState(false);
-  const [sections, setSections] = useState<OmrWalkInSection[]>([]);
-  const [sectionId, setSectionId] = useState("");
-
+  const seedName = isUnnamedStudent(initialStudentName) ? "" : initialStudentName.trim();
+  const seedDigits = rollInput(seedRoll);
+  const seedSelectedId =
+    !clearSeed && initialMatches.length === 1 ? initialMatches[0]!.id : null;
   const initialKey = `${seedRoll}:${seedName}:${initialMatches.map((row) => row.id).join(",")}`;
+  const resetKey = `${message}|${initialKey}|${clearSeed}|${editMode}`;
 
-  useEffect(() => {
-    setRollNo(rollInput(seedRoll));
+  // Keep server-provided duplicates until the examiner changes the typed roll.
+  const serverListed = (roll: string) =>
+    initialMatches.length > 1 &&
+    rollInput(initialRollNo) === roll &&
+    initialMatches.every((row) => rollInput(row.rollNo) === roll);
+  // Blank / all-zeros are shared — skip roster lookup; examiner enters a name to add.
+  const needsLookup = (roll: string) =>
+    roll.length === ROLL_LENGTH && !isSharedBlankRoll(roll) && !serverListed(roll);
+
+  const [rollNo, setRollNo] = useState(seedDigits);
+  const [studentName, setStudentName] = useState(seedName);
+  const [matches, setMatches] = useState<OmrStudentMatch[]>(clearSeed ? [] : initialMatches);
+  const [selectedId, setSelectedId] = useState<string | null>(seedSelectedId);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [lookingUp, setLookingUp] = useState(() => needsLookup(seedDigits));
+  const [sectionState, setSectionState] = useState<{
+    key: string;
+    sections: OmrWalkInSection[];
+    sectionId: string;
+  } | null>(null);
+
+  // New scan error / seed list → start over (adjust state during render, not in an effect).
+  const [seenResetKey, setSeenResetKey] = useState(resetKey);
+  if (seenResetKey !== resetKey) {
+    setSeenResetKey(resetKey);
+    setRollNo(seedDigits);
     setStudentName(seedName);
     setMatches(clearSeed ? [] : initialMatches);
-    setSelectedId(!clearSeed && initialMatches.length === 1 ? initialMatches[0]!.id : null);
+    setSelectedId(seedSelectedId);
     setLookupError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when the scan error / seed list changes
-  }, [message, initialKey, clearSeed, editMode]);
+    setLookingUp(needsLookup(seedDigits));
+  }
 
-  useEffect(() => {
-    const roll = rollInput(rollNo);
-    // Blank / all-zeros are shared — skip roster lookup; examiner enters a name to add.
-    if (isSharedBlankRoll(roll)) {
+  function changeRoll(value: string) {
+    const roll = rollInput(value);
+    setRollNo(roll);
+    if (needsLookup(roll)) {
+      setLookingUp(true);
+      setLookupError(null);
+      return;
+    }
+    setLookingUp(false);
+    if (serverListed(roll)) {
+      setMatches(initialMatches);
+      setLookupError(null);
+    } else if (isSharedBlankRoll(roll) || initialMatches.length === 0) {
       setMatches([]);
       setSelectedId(null);
       setLookupError(null);
-      setLookingUp(false);
-      return;
     }
-    if (roll.length !== ROLL_LENGTH) {
-      if (initialMatches.length === 0) {
-        setMatches([]);
-        setSelectedId(null);
-        setLookupError(null);
-      }
-      return;
-    }
-    // Keep server-provided duplicates until the examiner changes the typed roll.
-    if (
-      initialMatches.length > 1 &&
-      rollInput(initialRollNo) === roll &&
-      initialMatches.every((row) => rollInput(row.rollNo) === roll)
-    ) {
-      setMatches(initialMatches);
-      setLookingUp(false);
-      setLookupError(null);
-      return;
-    }
+  }
+
+  useEffect(() => {
+    const roll = rollInput(rollNo);
+    if (!needsLookup(roll)) return;
     let live = true;
-    setLookingUp(true);
-    setLookupError(null);
     const timer = setTimeout(() => {
       void lookupOmrStudentByRollAction(portal, roll, schoolId).then((result) => {
         if (!live) return;
@@ -173,7 +183,7 @@ export function OmrRollRecovery({
       live = false;
       clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- initialMatches via initialKey
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initialMatches / needsLookup via initialKey
   }, [rollNo, portal, schoolId, initialKey]);
 
   const rollDigits = rollInput(rollNo);
@@ -188,11 +198,17 @@ export function OmrRollRecovery({
     Boolean(lookupError && /no student/i.test(lookupError));
   const walkIn = blankOrZero || unknownRoll || noStudent || (editMode && blankOrZero);
   const nameReady = studentName.trim().length >= 2;
-  const showNameField = walkIn && !selected && matches.length <= 1;
+  const walkInEntry = walkIn && !selected && matches.length <= 1;
+  const rosterPick =
+    selected ?? (matches.length === 1 && rollComplete && !blankOrZero ? matches[0]! : null);
+  // Registration on the roster but saved without a name — let the examiner read it off the OMR.
+  const unnamedPick =
+    portal !== "teacher" && rosterPick && isUnnamedStudent(rosterPick.name) ? rosterPick : null;
+  const showNameField = walkInEntry || unnamedPick != null;
   const canSave =
     Boolean(selected) ||
     (matches.length === 1 && rollComplete && !lookingUp && !lookupError && !blankOrZero) ||
-    (showNameField && nameReady && (blankOrZero || rollComplete));
+    (walkInEntry && nameReady && (blankOrZero || rollComplete));
 
   const batchPlace = majorityWalkInFromBatch();
   const walkInSchoolId =
@@ -204,40 +220,47 @@ export function OmrRollRecovery({
   const walkInClass = placementHint?.classLevel ?? batchPlace.classLevel;
   const walkInProgram = placementHint?.programCode ?? batchPlace.programCode;
 
+  // Only show a section dropdown when this school+class+program actually has sections.
+  const sectionKey =
+    walkInEntry && walkInSchoolId && walkInClass && walkInProgram
+      ? `${walkInSchoolId}:${walkInClass}:${walkInProgram}`
+      : null;
+  const sections =
+    sectionKey && sectionState?.key === sectionKey ? sectionState.sections : [];
+  const sectionId = sections.length > 0 ? (sectionState?.sectionId ?? "") : "";
+  const setSectionId = (id: string) =>
+    setSectionState((current) => (current ? { ...current, sectionId: id } : current));
+
   useEffect(() => {
-    // Only show a section dropdown when this school+class+program actually has sections.
-    if (!showNameField || !walkInSchoolId || !walkInClass || !walkInProgram) {
-      setSections([]);
-      setSectionId("");
-      return;
-    }
+    if (!sectionKey || !walkInSchoolId || !walkInClass || !walkInProgram) return;
     let cancelled = false;
     void listOmrWalkInSectionsAction(portal, walkInSchoolId, walkInClass, walkInProgram).then(
       (result) => {
         if (cancelled) return;
-        if (!result.ok || result.sections.length === 0) {
-          setSections([]);
-          setSectionId("");
-          return;
-        }
-        setSections(result.sections);
-        setSectionId(pickDefaultSectionId(result.sections));
+        const list = result.ok ? result.sections : [];
+        setSectionState({ key: sectionKey, sections: list, sectionId: pickDefaultSectionId(list) });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [showNameField, walkInSchoolId, walkInClass, walkInProgram, portal]);
+  }, [sectionKey, walkInSchoolId, walkInClass, walkInProgram, portal]);
 
   if (!recoverable) return null;
 
   async function save() {
     const pick = selected ?? (matches.length === 1 && !blankOrZero ? matches[0]! : null);
     if (pick) {
-      await onSaveWithRoll(pick.rollNo, pick.schoolId);
+      const name = studentName.trim();
+      // Name is optional here; when given it is saved on the registration-only student.
+      await onSaveWithRoll(
+        pick.rollNo,
+        pick.schoolId,
+        portal !== "teacher" && isUnnamedStudent(pick.name) && name.length >= 2 ? name : undefined,
+      );
       return;
     }
-    if (showNameField) {
+    if (walkInEntry) {
       const name = studentName.trim();
       if (name.length < 2) {
         toast.error("Enter the student name");
@@ -299,7 +322,7 @@ export function OmrRollRecovery({
             "h-7 w-[7.5rem] shrink-0 rounded-md border bg-white px-2 text-xs tracking-widest tabular-nums",
             editMode ? "border-emerald-300" : "border-amber-200",
           )}
-          onChange={(event) => setRollNo(rollInput(event.currentTarget.value))}
+          onChange={(event) => changeRoll(event.currentTarget.value)}
         />
         {showNameField ? (
           <Input
@@ -331,7 +354,7 @@ export function OmrRollRecovery({
             Class {walkInClass}
           </span>
         ) : null}
-        {showNameField && sections.length > 0 ? (
+        {walkInEntry && sections.length > 0 ? (
           <select
             id={`${inputId}-section`}
             value={sectionId}
@@ -376,7 +399,7 @@ export function OmrRollRecovery({
                   disabled={busy}
                   onClick={() => {
                     setSelectedId(student.id);
-                    setRollNo(rollInput(student.rollNo));
+                    changeRoll(student.rollNo);
                   }}
                   className={cn(
                     "w-full rounded-md px-2 py-1 text-left text-xs transition",
@@ -392,12 +415,21 @@ export function OmrRollRecovery({
           })}
         </ul>
       ) : matches.length === 1 && !blankOrZero ? (
-        <p className="truncate text-[11px] font-medium text-emerald-900">{matchLabel(matches[0]!)}</p>
-      ) : showNameField ? (
+        <>
+          <p className="truncate text-[11px] font-medium text-emerald-900">{matchLabel(matches[0]!)}</p>
+          {unnamedPick ? (
+            <p className="text-[11px] text-amber-900/80">
+              No name saved for this reg — type it from the OMR (optional). It is kept for future scans.
+            </p>
+          ) : null}
+        </>
+      ) : walkInEntry ? (
         <p className={cn("text-[11px]", editMode ? "text-emerald-900/80" : "text-amber-900/80")}>
-          {editMode
-            ? `Leave reg empty and enter name · Class ${walkInClass ?? "—"} stays the same`
-            : "Not on student list — enter student name"}
+          {portal === "admin" && rollComplete && !blankOrZero
+            ? "New student — enter the name; added to the Students page on Save"
+            : editMode
+              ? `Leave reg empty and enter name · Class ${walkInClass ?? "—"} stays the same`
+              : "Not on student list — enter student name (this test only)"}
           {sections.length === 0 ? " · Section A" : ""}
         </p>
       ) : editMode ? (

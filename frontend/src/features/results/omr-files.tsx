@@ -11,7 +11,11 @@ import { cn } from "@/lib/utils";
 import type { ScanPortal } from "@/services/scans";
 import type { ClassScan, OmScan } from "@/types/scan";
 import { formatMarks } from "@/types/scan";
-import { AssignWalkInRollButton, type AssignWalkInRollProps } from "./assign-walk-in-roll";
+import {
+  AssignByRegBar,
+  AssignWalkInRollButton,
+  type AssignWalkInRollProps,
+} from "./assign-walk-in-roll";
 import { RESULTS_PATH } from "./constants";
 
 /* eslint-disable @next/next/no-img-element -- authenticated proxy route, not a static asset */
@@ -170,8 +174,6 @@ export function OmrCell({
   useEffect(() => {
     if (!open || !scan) return;
     let cancelled = false;
-    setLoading(true);
-    setError(null);
     void getOmScanAction(portalFromBasePath(basePath), scan.id).then((result) => {
       if (cancelled) return;
       setLoading(false);
@@ -200,6 +202,8 @@ export function OmrCell({
           if (next) {
             setKind("preview");
             setMobilePane("omr");
+            setLoading(true);
+            setError(null);
           } else {
             setDetail(null);
             setError(null);
@@ -266,6 +270,7 @@ export function OmrCell({
                 <X className="size-4" />
               </Dialog.Close>
             </header>
+            {assign ? <AssignByRegBar {...assign} onAssigned={() => setOpen(false)} /> : null}
             {/* Mobile: switch panes — stacked grid hid Answer key under a zero-height aside. */}
             <div className="flex shrink-0 gap-1 border-b border-neutral-200 p-2 lg:hidden">
               {(

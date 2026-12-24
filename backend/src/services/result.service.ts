@@ -47,8 +47,11 @@ import * as scanRepository from "../scan/repository.js";
 import { isRegradeRunningForSchoolTest } from "../scan/regrade.js";
 import { StudentStatus } from "../generated/prisma/enums.js";
 import * as studentRepository from "../repositories/student.repository.js";
+import * as studentService from "./student.service.js";
 import { asSubjectRanges } from "../utils/answer-key-parse.js";
 import { enteredTestId } from "../utils/test-id.js";
+import { isUnnamedStudent } from "../utils/student-name.js";
+import { titleCase } from "../utils/title-case.js";
 import {
   canonicalizePaperMaxes,
   projectSheetForTeacher,
@@ -1110,6 +1113,89 @@ export async function rebindOrphanScansForMarkedRolls(filter: {
   }
 }
 
+/**
+ * A roster student saved with only a registration just got a name from OMR scan.
+ * Rewrite every class sheet that shows the old name ("Unknown" / the reg) and pull a
+ * same-name, name-only row onto that registration; its OMR follows via rebind.
+ */
+export async function applyStudentNameToResults(
+  schoolId: string,
+  student: { rollNo: string; name: string; classLevel: number; programCode: string | null },
+) {
+  const roll = foldRoll(student.rollNo);
+  const name = foldName(student.name);
+  if (!roll || !name) return;
+
+  const sheets = (await resultRepository.listSchoolSheetsWithRows(schoolId)).filter(
+    (sheet) =>
+      sheet.classLevel === student.classLevel &&
+      (!sheet.resultSet.programCode ||
+        !student.programCode ||
+        sheet.resultSet.programCode === student.programCode),
+  );
+  const touchedTests = new Set<number>();
+  for (const listed of sheets) {
+    const { resultSet } = listed;
+    const lockKey = `${schoolId}:${resultSet.testNumber}:${listed.classLevel}:${resultSet.programCode}`;
+    const changed = await withOmrSheetLock(lockKey, async () => {
+      const sheet = await resultRepository.findResultSheet({
+        resultSetId: resultSet.id,
+        classLevel: listed.classLevel,
+      });
+      if (!sheet) return false;
+      const columns = (sheet.columns as string[]) ?? [];
+      const roles = columns.map(columnRole);
+      const rollCol = roles.indexOf("roll");
+      const nameCol = roles.indexOf("name");
+      if (rollCol < 0 || nameCol < 0) return false;
+      const rows = sheet.rows.map(({ values }) => values as CellValue[]);
+      const stale = rows.some(
+        (row) =>
+          (foldRoll(row[rollCol]) === roll && foldName(row[nameCol]) !== name) ||
+          (!foldRoll(row[rollCol]) && foldName(row[nameCol]) === name),
+      );
+      if (!stale) return false;
+
+      const roster = (await studentRepository.listSchoolRoster(schoolId)).filter(
+        (row) => !resultSet.programCode || row.program.code === resultSet.programCode,
+      );
+      const projected = projectSheetOntoRoster(
+        columns,
+        rows,
+        roster.map((row) => ({
+          rollNo: row.rollNo,
+          name: row.name,
+          classLevel: row.classLevel,
+          sectionName: row.section?.name ?? null,
+        })),
+        listed.classLevel,
+      );
+      await writeClassSheet(
+        {
+          schoolId,
+          programCode: resultSet.programCode,
+          programName: resultSet.programName,
+          programKey: resultSet.programKey,
+          testId: resultSet.testId,
+          testNumber: resultSet.testNumber,
+        },
+        resultSet.id,
+        listed.classLevel,
+        sheet.caption,
+        columns,
+        projected,
+        sheet.fileName,
+        sheet.published,
+      );
+      return true;
+    });
+    if (changed) touchedTests.add(resultSet.testNumber);
+  }
+  for (const testNumber of touchedTests) {
+    await rebindOrphanScansForMarkedRolls({ schoolId, testNumber, classLevel: student.classLevel });
+  }
+}
+
 type AssignableScan = {
   id: string;
   rollNo: string;
@@ -1205,6 +1291,37 @@ export async function assignWalkInResult(
   const sourceName = input.sourceName.trim().toLowerCase();
   const targetRoll = foldRoll(input.targetRoll);
 
+  // Same registration as the row: nothing moves — just name a registration-only student.
+  if (sourceRoll && sourceRoll === targetRoll) {
+    const student = await studentRepository.findActiveStudentInSchool(resultSet.school.id, targetRoll);
+    if (!student) {
+      throw new AppError(404, `No active student with registration ${targetRoll} at this school`);
+    }
+    const typedName = titleCase(input.targetName ?? "").slice(0, 120);
+    if (!isUnnamedStudent(student.name)) {
+      throw new AppError(
+        409,
+        `${targetRoll} already has the name ${student.name}. Edit names on the Students page.`,
+      );
+    }
+    if (typedName.length < 2) throw new AppError(422, "Enter the student name");
+    await studentRepository.updateStudent(student.id, { name: typedName });
+    await scanRepository.renameScansForRoll(resultSet.school.id, student.rollNo, typedName);
+    await applyStudentNameToResults(resultSet.school.id, {
+      rollNo: student.rollNo,
+      name: typedName,
+      classLevel: student.classLevel,
+      programCode: student.program?.code ?? null,
+    });
+    notifyContentChanged({ kind: "students", schoolId: resultSet.school.id });
+    notifyContentChanged({
+      kind: KIND,
+      schoolId: resultSet.school.id,
+      adminOnly: !resultSet.published,
+    });
+    return { ok: true as const, targetRoll: student.rollNo, targetName: typedName };
+  }
+
   const sourceMatches = rows
     .map((row, index) => ({ row, index }))
     .filter(({ row }) => {
@@ -1221,13 +1338,35 @@ export async function assignWalkInResult(
     throw new AppError(400, "That name-saved row has no marks to assign");
   }
 
-  const target = await studentRepository.findActiveStudentInSchool(
+  let found = await studentRepository.findActiveStudentInSchool(
     resultSet.school.id,
     targetRoll,
   );
-  if (!target) {
+  if (input.newStudent) {
+    if (found) {
+      throw new AppError(
+        409,
+        `Registration ${targetRoll} is already on the student list (${found.name}) — assign to it instead`,
+      );
+    }
+    if (!resultSet.programCode) {
+      throw new AppError(400, "This result has no learning program — add the student from Students");
+    }
+    // Rejects a reg already used at this school (inactive too) and full sections.
+    await studentService.createWalkInFromOmr({
+      schoolId: resultSet.school.id,
+      name: titleCase(input.newStudent.name).slice(0, 120),
+      rollNo: targetRoll,
+      programCode: resultSet.programCode,
+      classLevel: params.classLevel,
+      sectionId: input.newStudent.sectionId ?? null,
+    });
+    found = await studentRepository.findActiveStudentInSchool(resultSet.school.id, targetRoll);
+  }
+  if (!found) {
     throw new AppError(404, `No active student with registration ${targetRoll} at this school`);
   }
+  let target = found;
   if (target.classLevel !== params.classLevel) {
     throw new AppError(
       400,
@@ -1252,8 +1391,21 @@ export async function assignWalkInResult(
     matchIndex: input.sourceMatchIndex,
     scanId: input.scanId,
   });
+  if (resultSet.programCode && target.program?.code && target.program.code !== resultSet.programCode) {
+    throw new AppError(
+      400,
+      `Registration ${targetRoll} is in ${target.program.name}, not this result's program`,
+    );
+  }
   if (scan) {
     await assertTargetRollHasNoOmr(scan, target.rollNo, resultSet.school.id);
+  }
+
+  // Registration-only roster student: keep the name read off the OMR (never rename a named one).
+  const typedName = titleCase(input.targetName ?? "").slice(0, 120);
+  const renamed = typedName.length >= 2 && isUnnamedStudent(target.name);
+  if (renamed) {
+    target = await studentRepository.updateStudent(target.id, { name: typedName });
   }
 
   const assigned: CellValue[] = columns.map((_, index) => match.row[index] ?? null);
@@ -1339,6 +1491,21 @@ export async function assignWalkInResult(
     testNumber: resultSet.testNumber,
     classLevel: params.classLevel,
   });
+
+  if (renamed) {
+    await scanRepository.renameScansForRoll(resultSet.school.id, target.rollNo, target.name);
+    try {
+      await applyStudentNameToResults(resultSet.school.id, {
+        rollNo: target.rollNo,
+        name: target.name,
+        classLevel: target.classLevel,
+        programCode: target.program?.code ?? null,
+      });
+    } catch (error) {
+      logger.warn({ err: error, rollNo: target.rollNo }, "Could not refresh results with new student name");
+    }
+    notifyContentChanged({ kind: "students", schoolId: resultSet.school.id });
+  }
 
   notifyContentChanged({
     kind: KIND,

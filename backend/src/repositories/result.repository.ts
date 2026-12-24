@@ -272,6 +272,7 @@ export function listSchoolSheetsWithRows(schoolId: string) {
       caption: true,
       columns: true,
       fileName: true,
+      published: true,
       resultSet: {
         select: {
           id: true,

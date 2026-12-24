@@ -26,7 +26,7 @@ import { printPdf } from "@/features/answer-keys/print-pdf";
 import { downloadFileName } from "@/utils/download-file-name";
 import { RESULTS_PATH } from "./constants";
 import { downloadClassOmrFolder } from "./omr-files";
-import { classResultHref, rankCardHref } from "./rank-card-files";
+import { classResultHref, rankCardHref, useCacheBuster } from "./rank-card-files";
 import { downloadSectionResultFiles, type SectionFileFormat } from "./section-results-download";
 
 type CardTarget = {
@@ -84,9 +84,12 @@ export function ClassSheetExports({
   const basePath = target?.basePath ?? RESULTS_PATH;
   // Public pages pass no target (basePath falls back to admin) — never show admin items there.
   const isAdmin = target != null && basePath === RESULTS_PATH;
-  const cardsHref = target ? rankCardHref(target, { format: "pdf" }) : "#";
-  const cardsDownload = target ? rankCardHref(target, { format: "pdf", download: true }) : "#";
-  const resultHref = target ? classResultHref(target, true) : "#";
+  const fresh = useCacheBuster();
+  const cardsHref = target ? rankCardHref(target, { format: "pdf", fresh }) : "#";
+  const cardsDownload = target
+    ? rankCardHref(target, { format: "pdf", download: true, fresh })
+    : "#";
+  const resultHref = target ? classResultHref(target, true, { fresh }) : "#";
   const resultName = target
     ? downloadFileName(
         [
