@@ -42,6 +42,7 @@ import { saveManualResultAction } from "./actions";
 import { AssignWalkInRollButton } from "./assign-walk-in-roll";
 import { ClassSheetExports } from "./class-sheet-exports";
 import { DeleteStudentResultButton } from "./delete-student-result";
+import { isUnnamedStudent } from "@/features/scan/roll-helpers";
 import { matchClassScansToRows } from "./match-class-scan";
 import { ClassOmrDownload, OmrCell } from "./omr-files";
 import { RankCardCell } from "./rank-card-files";
@@ -803,6 +804,11 @@ export function ClassResultsBoard({
                   // but they must keep Assign so the operator can bind a registration.
                   const needsAssign = isWalkIn || !foldRoll(sourceRoll);
                   const hasResults = rowHasMarkCells(row.cells, roles);
+                  // Reg-only student with marks (name "—"): Assign + reg/name bar to add the name
+                  // or move the marks to the right registration.
+                  const canFix =
+                    needsAssign ||
+                    (hasResults && Boolean(foldRoll(sourceRoll)) && isUnnamedStudent(sourceName));
                   // Never show OMR on blank result rows — only when marks exist.
                   const showOmr = hasResults;
                   const rowSet = setForRow(row.key);
@@ -894,7 +900,7 @@ export function ClassResultsBoard({
                       <OmrCell
                         scan={showOmr ? rowScan : undefined}
                         assign={
-                          needsAssign && rowSet
+                          canFix && rowSet
                             ? {
                                 resultSetId: rowSet.id,
                                 classLevel: path.classLevel,
@@ -906,6 +912,14 @@ export function ClassResultsBoard({
                                   (student) =>
                                     !rowSet.program || student.programCode === rowSet.program,
                                 ),
+                                classStudents: students.filter(
+                                  (student) =>
+                                    !rowSet.program || student.programCode === rowSet.program,
+                                ),
+                                // Results entry is the admin console only — schools never get this.
+                                canAddStudent: Boolean(rowSet.program),
+                                schoolId: path.schoolId,
+                                programCode: rowSet.program ?? undefined,
                               }
                             : undefined
                         }
@@ -913,7 +927,7 @@ export function ClassResultsBoard({
                     </TableCell>
                     {setsAtClass.length > 0 ? (
                       <TableCell className="px-1.5 py-1 text-center">
-                        {needsAssign && rowSet ? (
+                        {canFix && rowSet ? (
                           <AssignWalkInRollButton
                             resultSetId={rowSet.id}
                             classLevel={path.classLevel}
@@ -922,6 +936,10 @@ export function ClassResultsBoard({
                             sourceMatchIndex={sourceMatchIndex}
                             scanId={rowScan?.id}
                             emptyTargets={emptyTargets.filter(
+                              (student) =>
+                                !rowSet.program || student.programCode === rowSet.program,
+                            )}
+                            classStudents={students.filter(
                               (student) =>
                                 !rowSet.program || student.programCode === rowSet.program,
                             )}

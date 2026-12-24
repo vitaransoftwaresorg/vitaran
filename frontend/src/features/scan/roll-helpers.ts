@@ -11,6 +11,12 @@ export function isSharedBlankRoll(rollNo: string) {
   return digits.length === 0 || /^0+$/.test(digits);
 }
 
+/** Roster student uploaded with only a registration: blank, "Unknown", or the reg as name. */
+export function isUnnamedStudent(name: string | null | undefined) {
+  const value = (name ?? "").trim();
+  return !value || /^unknown$/i.test(value) || /^\d+$/.test(value);
+}
+
 /** Empty or all zeros → `""`; otherwise the typed 7 digits. */
 export function normalizeRollNo(rollNo: string) {
   const digits = rollInput(rollNo);
@@ -68,7 +74,8 @@ export function displayScanError(message: string) {
 }
 
 /** Show enter-registration + Save for every failed sheet that can be rematched. */
-export function canRecoverRoll(_message: string) {
+export function canRecoverRoll(message: string) {
+  void message;
   return true;
 }
 

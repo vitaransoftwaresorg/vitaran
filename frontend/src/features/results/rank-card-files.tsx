@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Award, Download, Eye, FileText, Loader2, Printer, X } from "lucide-react";
 import { ImageZoomPane } from "@/components/shared/image-zoom-pane";
@@ -22,6 +22,18 @@ type CardTarget = {
   testNumber?: number;
   testId?: string;
 };
+
+const noSubscribe = () => () => {};
+
+/**
+ * Cache-buster for card/PDF links. Stays 0 while hydrating so server and client HTML
+ * match, then switches to this mount's timestamp.
+ */
+export function useCacheBuster() {
+  const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
+  const [stamp] = useState(() => Date.now());
+  return hydrated ? stamp : 0;
+}
 
 export function rankCardHref(
   target: CardTarget,
@@ -95,7 +107,7 @@ export function RankCardCell({
     return () => mq.removeEventListener("change", sync);
   }, []);
 
-  const [fresh] = useState(() => Date.now());
+  const fresh = useCacheBuster();
   if (!target || !roll) return <span className="text-neutral-300">—</span>;
   const jpgHref = rankCardHref(target, { roll, format: "jpg", fresh });
   const downloadHref = rankCardHref(target, { roll, format: "pdf", download: true, fresh });
@@ -202,7 +214,7 @@ export function classResultHref(
 
 /** The class result in rank order on A4, for printing and pinning on the notice board. */
 export function ClassResultPdfDownload({ target }: { target: CardTarget | null }) {
-  const [fresh] = useState(() => Date.now());
+  const fresh = useCacheBuster();
   if (!target) {
     return (
       <Button type="button" variant="outline" size="sm" className="h-9 rounded-lg" disabled title="Save results first">
@@ -247,7 +259,7 @@ export function ClassResultPdfDownload({ target }: { target: CardTarget | null }
 
 /** Whole class as one PDF, one report card per page in rank order. */
 export function ClassRankCardsDownload({ target }: { target: CardTarget | null }) {
-  const [fresh] = useState(() => Date.now());
+  const fresh = useCacheBuster();
   if (!target) {
     return (
       <Button type="button" variant="outline" size="sm" className="h-9 rounded-lg" disabled title="Save results first">

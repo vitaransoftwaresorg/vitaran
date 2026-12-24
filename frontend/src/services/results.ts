@@ -88,6 +88,8 @@ export function assignWalkInResult(
     sourceName: string;
     sourceMatchIndex?: number;
     targetRoll: string;
+    targetName?: string;
+    newStudent?: { name: string; sectionId?: string };
     scanId?: string;
   },
 ) {

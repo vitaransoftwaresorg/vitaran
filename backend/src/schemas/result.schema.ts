@@ -69,8 +69,8 @@ export const classResultTemplateQuerySchema = resultSetFieldsSchema
 export const assignWalkInResultSchema = z.object({
   /** Current roll on the name-saved row (empty string for blank / name-only). */
   sourceRoll: z.string().trim().max(32).default(""),
-  /** Name on the name-saved row — used to disambiguate blank rolls. */
-  sourceName: z.string().trim().min(1, "Source student name is required").max(200),
+  /** Name on the row — disambiguates blank rolls; empty for a registration-only student. */
+  sourceName: z.string().trim().max(200).default(""),
   /** 0-based index among matching name-saved rows when several share the same name. */
   sourceMatchIndex: z.coerce.number().int().min(0).max(200).default(0),
   /** Roster registration number that currently has no marks for this test. */
@@ -78,6 +78,15 @@ export const assignWalkInResultSchema = z.object({
     .string()
     .trim()
     .regex(/^\d{7}$/, "Enter a 7-digit registration number"),
+  /** Read off the OMR — saved only when the target registration has no name yet. */
+  targetName: z.string().trim().max(120).optional(),
+  /** Admin: the registration is not on the roster — enroll this new student, then assign. */
+  newStudent: z
+    .object({
+      name: z.string().trim().min(2, "Enter the student name").max(120),
+      sectionId: z.preprocess(emptyToUndefined, z.uuid().optional()),
+    })
+    .optional(),
   /** Saved OMR shown on that name-saved row — rebound onto the target registration. */
   scanId: z.preprocess(emptyToUndefined, z.uuid().optional()),
 });

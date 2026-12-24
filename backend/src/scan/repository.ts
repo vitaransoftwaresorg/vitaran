@@ -64,15 +64,29 @@ export async function upsertOmScan(
   const blank = isSharedBlankRoll(rollNo);
   const storedRoll = blank ? "" : rollNo;
   const studentId = typeof data.studentId === "string" ? data.studentId : null;
-  const existing = blank && studentId
+  // Blank roll is shared by every name-only sheet — match the same student (id, else name),
+  // never "any blank OMR of this test", or each walk-in overwrites the previous one's sheet.
+  const existing = !blank
     ? await prisma.omScan.findFirst({
-        where: { schoolId, studentId, testId, classLevel, rollNo: "" },
-        select: { id: true },
-      })
-    : await prisma.omScan.findFirst({
         where: { schoolId, rollNo: storedRoll, testId, classLevel },
         select: { id: true },
-      });
+      })
+    : studentId
+      ? await prisma.omScan.findFirst({
+          where: { schoolId, studentId, testId, classLevel, rollNo: "" },
+          select: { id: true },
+        })
+      : await prisma.omScan.findFirst({
+          where: {
+            schoolId,
+            testId,
+            classLevel,
+            rollNo: "",
+            studentId: null,
+            studentName: { equals: data.studentName.trim(), mode: "insensitive" },
+          },
+          select: { id: true },
+        });
 
   if (existing) {
     return prisma.omScan.update({
@@ -210,6 +224,14 @@ export function rebindScanRoll(
       ...(data.sectionName !== undefined ? { sectionName: data.sectionName } : {}),
     },
     select: { id: true },
+  });
+}
+
+/** Saved OMRs on this registration take the student's (new) roster name. */
+export function renameScansForRoll(schoolId: string, rollNo: string, studentName: string) {
+  return prisma.omScan.updateMany({
+    where: { schoolId, rollNo: { equals: rollNo.trim(), mode: "insensitive" } },
+    data: { studentName },
   });
 }
 

@@ -26,6 +26,7 @@ import {
   canRecoverRoll,
   displayScanError,
   isDuplicateRollError,
+  isUnnamedStudent,
   normalizeRollNo,
   ROLL_LENGTH,
   rollInput,
@@ -458,7 +459,19 @@ export function ScanSheetTable({
                       {item.pdfPage != null ? item.pdfPage : "—"}
                     </td>
                     <td className="truncate px-2 py-1.5 font-medium text-emerald-950">
-                      {scan.student.name}
+                      {portal !== "teacher" && isUnnamedStudent(scan.student.name) ? (
+                        <button
+                          type="button"
+                          className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                          title="No name saved for this registration — view the OMR and add it"
+                          disabled={savingAll}
+                          onClick={() => setViewing({ kind: "ready", item })}
+                        >
+                          Add name
+                        </button>
+                      ) : (
+                        scan.student.name
+                      )}
                       <span className="ml-1.5 font-normal text-emerald-800/70">
                         Class {scan.student.classLevel}-{scan.student.sectionName?.trim() || "A"}
                       </span>
@@ -655,6 +668,20 @@ export function ScanSheetTable({
                       {formatMarks(editingItem.scan.total)}/{formatMarks(editingItem.scan.maxTotal)}
                     </p>
                   </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="ml-auto h-8 shrink-0 gap-1 text-xs"
+                    title="See the OMR while you type"
+                    onClick={() => {
+                      setEditingPreviewId(null);
+                      setViewing({ kind: "ready", item: editingItem });
+                    }}
+                  >
+                    <Eye className="size-3.5" />
+                    View OMR
+                  </Button>
                   <Dialog.Close
                     aria-label="Close"
                     className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900"
@@ -708,6 +735,22 @@ export function ScanSheetTable({
                         : displayScanError(editingFailure.message)}
                     </p>
                   </div>
+                  {editingFailure.hasImage || editingFailure.previewId ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="ml-auto h-8 shrink-0 gap-1 text-xs"
+                      title="See the OMR while you type"
+                      onClick={() => {
+                        setEditingFailurePage(null);
+                        setViewing({ kind: "failed", failure: editingFailure });
+                      }}
+                    >
+                      <Eye className="size-3.5" />
+                      View OMR
+                    </Button>
+                  ) : null}
                   <Dialog.Close
                     aria-label="Close"
                     className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900"
@@ -749,7 +792,11 @@ export function ScanSheetTable({
           {viewingReady ? (
             <>
               <SheetHeader className="shrink-0 border-b border-neutral-100 px-4 py-3">
-                <SheetTitle>{viewingReady.scan.student.name}</SheetTitle>
+                <SheetTitle>
+                  {isUnnamedStudent(viewingReady.scan.student.name)
+                    ? "No name yet — add it below"
+                    : viewingReady.scan.student.name}
+                </SheetTitle>
                 <p className="text-sm font-semibold text-neutral-800">
                   {viewingReady.scan.student.programName}
                   {" · "}
@@ -946,8 +993,8 @@ function FailedPageImage({ page, portal }: { page: number; portal: ScanPortal })
       </div>
     );
   }
-  // eslint-disable-next-line @next/next/no-img-element -- blob URL from the scan API
   return (
+    // eslint-disable-next-line @next/next/no-img-element -- blob URL from the scan API
     <img
       src={state.url}
       alt={`PDF page ${page}`}
@@ -969,22 +1016,20 @@ function ReadySheetImage({
   label: string;
 }) {
   const [view, setView] = useState<"marked" | "original">("marked");
-  const [markedUrl, setMarkedUrl] = useState(marked ?? null);
+  const [fetchedUrl, setFetchedUrl] = useState<string | null>(null);
+  const markedUrl = marked ?? fetchedUrl;
   const [original, setOriginal] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (marked) {
-      setMarkedUrl(marked);
-      return;
-    }
+    if (marked) return;
     let cancelled = false;
     void (async () => {
       try {
         const auth = await getOmrUploadAuthAction(portal);
         if (!auth.ok || cancelled) return;
         const url = await fetchPreviewSheetDirect(auth.previewsUrl, auth.token, previewId, "preview");
-        if (!cancelled) setMarkedUrl(url);
+        if (!cancelled) setFetchedUrl(url);
       } catch {
         // Placeholder until retry.
       }

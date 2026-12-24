@@ -14,6 +14,7 @@ import * as teacherRepository from "../repositories/teacher.repository.js";
 import * as sectionRepository from "../repositories/section.repository.js";
 import * as studentRepository from "../repositories/student.repository.js";
 import {
+  applyStudentNameToResults,
   flushOmrPeerRankRefresh,
   rebindOrphanScansForMarkedRolls,
   recordOmrResult,
@@ -37,6 +38,7 @@ import type { TeacherAccountDto } from "../services/teacher.service.js";
 import { asAnswers, asKeyTypeRanges } from "../utils/answer-key-parse.js";
 import { logger } from "../utils/logger.js";
 import { displaySectionName } from "../utils/section-label.js";
+import { isUnnamedStudent } from "../utils/student-name.js";
 import { titleCase } from "../utils/title-case.js";
 import { fileNameHasTestNumber } from "./pdf-file-name.js";
 import { omrPdfPageCount, openOmrPdf } from "./pdf-pages.js";
@@ -327,7 +329,23 @@ type Pending = {
    * Examiner enters reg (or empty + name); bindPendingIdentity — no re-read of bubbles.
    */
   needsIdentity?: boolean;
+  /**
+   * Admin typed a 7-digit reg + name that is not on the roster: enroll this student on Save
+   * (Students page), so the next test recognises the reg.
+   */
+  enroll?: { programCode: string; sectionId: string | null };
 };
+
+/** Admin only — schools / teachers keep reg + name walk-ins on that test's sheet. */
+function enrollOnSave(
+  context: ScanContext,
+  rollNo: string,
+  programCode: string | null | undefined,
+  sectionId: string | undefined,
+): Pending["enroll"] {
+  if (context.kind !== "admin" || !/^\d{7}$/.test(rollNo) || !programCode) return undefined;
+  return { programCode, sectionId: sectionId ?? null };
+}
 
 const pending = new Map<string, Pending>();
 
@@ -829,6 +847,39 @@ async function loadScanSchool(id: string): Promise<ScanSchool> {
 
 function isNoStudentError(error: unknown) {
   return error instanceof AppError && /no student with registration number/i.test(error.message);
+}
+
+/**
+ * Examiner read the name off the OMR for a registration-only roster student — keep it on the
+ * roster, its saved OMRs and every class sheet, so later scans of this reg show the name.
+ */
+async function nameUnnamedStudent<
+  T extends {
+    id: string;
+    name: string;
+    rollNo: string;
+    classLevel: number;
+    schoolId: string;
+    program?: { code: string } | null;
+  },
+>(context: ScanContext, enrolled: T, typedName: string): Promise<T> {
+  // Teachers cannot edit students anywhere else — only admin and the student's own school.
+  if (context.kind === "teacher") return enrolled;
+  if (typedName.length < 2 || !isUnnamedStudent(enrolled.name)) return enrolled;
+  await studentRepository.updateStudent(enrolled.id, { name: typedName });
+  await scanRepository.renameScansForRoll(enrolled.schoolId, enrolled.rollNo, typedName);
+  try {
+    await applyStudentNameToResults(enrolled.schoolId, {
+      rollNo: enrolled.rollNo,
+      name: typedName,
+      classLevel: enrolled.classLevel,
+      programCode: enrolled.program?.code ?? null,
+    });
+  } catch (error) {
+    logger.warn({ err: error, rollNo: enrolled.rollNo }, "Could not refresh results with new student name");
+  }
+  notifyContentChanged({ kind: "students", schoolId: enrolled.schoolId });
+  return { ...enrolled, name: typedName };
 }
 
 function ambiguousRollMatches(
@@ -2089,6 +2140,7 @@ export async function previewScan(
       }
     }
   }
+  if (enrolled) enrolled = await nameUnnamedStudent(context, enrolled, walkInName);
 
   const school: ScanSchool | null = enrolled
     ? (sessionSchool ?? {
@@ -2160,6 +2212,7 @@ export async function previewScan(
   let identitySection: string;
   let identityProgram: string;
   let studentId: string | null;
+  let enroll: Pending["enroll"];
 
   if (enrolled) {
     try {
@@ -2211,7 +2264,7 @@ export async function previewScan(
     const walkInClass = walkInClassHint ?? majority.classLevel ?? key.classLevel;
     const walkInProgram =
       walkInProgramHint ?? majority.programCode ?? key.programCode;
-    // Sheet-only for this test — do not create a roster student (would show on every test).
+    // Schools / teachers: sheet-only for this test. Admin + real reg: enrolled on Save.
     identityRoll = walkInRoll;
     identityName = walkInName;
     identityClass = walkInClass;
@@ -2224,6 +2277,9 @@ export async function previewScan(
     identityProgram = await walkInProgramLabel(walkInProgram, programNameOf(context, key));
     studentId = null;
     enrolled = null;
+    if (!identityError) {
+      enroll = enrollOnSave(context, walkInRoll, walkInProgram, walkInSectionId);
+    }
   } else if (identityError) {
     // Score now with the test-ID key; bind registration later without re-reading bubbles.
     const evalKey = await resolveWalkInKey(school, testId, keyOptions);
@@ -2313,6 +2369,7 @@ export async function previewScan(
     bubbles: identity.lean || !read.bubbles?.points.length ? undefined : read.bubbles,
     fileName: fileName || "omr.jpg",
     studentId,
+    enroll,
   };
   pending.set(previewId, row);
   persistPending(previewId, row);
@@ -2493,6 +2550,7 @@ export async function bindPendingIdentity(
       walkInProgram = walkInProgramHint ?? majority.programCode ?? row.key.programCode;
     }
   }
+  if (enrolled) enrolled = await nameUnnamedStudent(context, enrolled, walkInName);
 
   if (enrolled && enrolled.schoolId !== row.school.id) {
     row.school = {
@@ -2555,9 +2613,13 @@ export async function bindPendingIdentity(
       programName: enrolled.program?.name || row.identity.programName,
     };
     row.studentId = enrolled.schoolId === row.school.id ? enrolled.id : null;
+    row.enroll = undefined;
   } else {
     const classLevel = walkInClass ?? row.key.classLevel;
     const programCode = walkInProgram ?? row.key.programCode;
+    row.enroll = blankWalkIn
+      ? undefined
+      : enrollOnSave(context, typedRoll, programCode, walkInSectionId);
     row.identity = {
       ...row.identity,
       rollNo: blankWalkIn ? "" : typedRoll,
@@ -2659,6 +2721,42 @@ async function useCurrentKey(row: Pending) {
   row.key = { ...row.key, ...stored };
 }
 
+/** Admin reg + name walk-in → a real roster student (Students page), then this sheet saves on them. */
+async function enrollNewStudent(
+  previewId: string,
+  row: Pending,
+  enroll: NonNullable<Pending["enroll"]>,
+) {
+  const rollNo = row.identity.rollNo;
+  // A retried Save finds the student its first attempt created.
+  const existing = await studentRepository.findActiveStudentInSchool(row.school.id, rollNo);
+  if (existing) {
+    if (
+      existing.classLevel !== row.identity.classLevel ||
+      existing.program.code !== enroll.programCode
+    ) {
+      throw new AppError(
+        409,
+        `Registration ${rollNo} belongs to ${existing.name} (Class ${existing.classLevel}, ${existing.program.name}). Enter the correct registration.`,
+      );
+    }
+    row.studentId = existing.id;
+  } else {
+    const created = await studentService.createWalkInFromOmr({
+      schoolId: row.school.id,
+      name: row.identity.studentName,
+      rollNo,
+      programCode: enroll.programCode,
+      classLevel: row.identity.classLevel,
+      sectionId: enroll.sectionId,
+    });
+    row.studentId = created.id;
+    row.identity.sectionName = created.sectionName ?? row.identity.sectionName;
+  }
+  row.enroll = undefined;
+  touchPending(previewId, row);
+}
+
 async function saveScan(
   context: ScanContext,
   previewId: string,
@@ -2677,7 +2775,7 @@ async function saveScan(
     throw new AppError(422, "Enter the registration number (or name) before saving this sheet.");
   }
   // Scan pattern must match the student's class/section exam pattern before save.
-  let sectionId: string | null = null;
+  let sectionId: string | null = !row.studentId && row.enroll ? row.enroll.sectionId : null;
   if (row.studentId) {
     const student = await studentRepository.findStudentById(row.studentId);
     sectionId = student?.sectionId ?? student?.section?.id ?? null;
@@ -2688,6 +2786,7 @@ async function saveScan(
     sectionId,
     row.examPattern,
   );
+  if (!row.studentId && row.enroll) await enrollNewStudent(previewId, row, row.enroll);
   await useCurrentKey(row);
   const testId = row.identity.testId;
   const folder = `omr/${row.school.id}/${testId}/${row.identity.rollNo}`;
