@@ -20,6 +20,7 @@ import type {
   UpdateSchoolInput,
 } from "../schemas/school.schema.js";
 import { AppError } from "../utils/app-error.js";
+import { logger } from "../utils/logger.js";
 import { notifyContentChanged } from "../utils/content-events.js";
 import { hashPassword, verifyPassword } from "../utils/password.js";
 import { decryptSecret, encryptSecret } from "../utils/secret-box.js";
@@ -757,7 +758,14 @@ export async function getSchoolLogo(id: string) {
   if (!row?.logoData || !row.logoMimeType) {
     throw new AppError(404, "School logo not found");
   }
-  const data = await getObject(row.logoData);
+  // A logo that storage cannot serve falls back to the default avatar.
+  const data = await getObject(row.logoData).catch((error: unknown) => {
+    logger.warn(
+      { schoolId: id, reason: error instanceof Error ? error.name : "unknown" },
+      "Could not load school logo from storage",
+    );
+    return null;
+  });
   if (!data) throw new AppError(404, "School logo not found");
   return {
     data,
