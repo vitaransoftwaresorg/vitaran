@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Download, Eye, Loader2, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
@@ -95,12 +95,64 @@ function buildRows(batch: ScanPreview[], failures: PdfFailure[]): UnifiedRow[] {
 
 type RowFilter = "all" | "ready" | "failed" | "duplicates";
 
-function rowMatches(row: UnifiedRow, filter: RowFilter) {
+function rowRoll(row: UnifiedRow) {
+  if (row.kind === "ready") return normalizeRollNo(row.item.scan.student.rollNo ?? "");
+  const roll =
+    row.failure.rollNo?.trim() ||
+    row.failure.message.match(/duplicate registration number\s+(\d+)/i)?.[1] ||
+    "";
+  return normalizeRollNo(roll);
+}
+
+function isFlaggedDuplicate(row: UnifiedRow) {
+  return row.kind === "failed" && isDuplicateRollError(row.failure.message);
+}
+
+/** Registrations on 2+ sheets, or flagged as duplicates by the scanner. */
+function duplicateRolls(rows: UnifiedRow[]) {
+  const counts = new Map<string, number>();
+  const flagged = new Set<string>();
+  for (const row of rows) {
+    const roll = rowRoll(row);
+    if (!roll) continue;
+    counts.set(roll, (counts.get(roll) ?? 0) + 1);
+    if (isFlaggedDuplicate(row)) flagged.add(roll);
+  }
+  for (const [roll, count] of counts) if (count > 1) flagged.add(roll);
+  return flagged;
+}
+
+function inDuplicateGroup(row: UnifiedRow, dupRolls: Set<string>) {
+  return isFlaggedDuplicate(row) || dupRolls.has(rowRoll(row));
+}
+
+function rowMatches(row: UnifiedRow, filter: RowFilter, dupRolls: Set<string>) {
   if (filter === "all") return true;
   if (filter === "ready") return row.kind === "ready";
-  if (row.kind !== "failed") return false;
-  return filter === "failed" || isDuplicateRollError(row.failure.message);
+  if (filter === "duplicates") return inDuplicateGroup(row, dupRolls);
+  return row.kind === "failed" && !isFlaggedDuplicate(row);
 }
+
+/** Same registration together; groups in order of their first page. */
+function groupDuplicates(rows: UnifiedRow[]) {
+  const groups = new Map<string, UnifiedRow[]>();
+  for (const row of rows) {
+    const key = rowRoll(row) || `page-${row.sort}`;
+    const list = groups.get(key);
+    if (list) list.push(row);
+    else groups.set(key, [row]);
+  }
+  return [...groups.values()].flat();
+}
+
+const YELLOW = {
+  row: "bg-yellow-100 hover:bg-yellow-200/70 [&>td]:border-b [&>td]:border-yellow-200",
+  text: "text-neutral-900",
+  strong: "text-neutral-900",
+  muted: "text-neutral-700",
+  icon: "text-yellow-800 hover:bg-yellow-200 hover:text-yellow-950",
+  button: "border-yellow-400 bg-white text-neutral-800 hover:bg-yellow-50",
+};
 
 /** Failed (red) + ready (green) in one table — Save one or Save all. */
 export function ScanSheetTable({
@@ -128,7 +180,11 @@ export function ScanSheetTable({
 }) {
   const allRows = useMemo(() => buildRows(batch, failures), [batch, failures]);
   const [filter, setFilter] = useState<RowFilter>("all");
-  const rows = useMemo(() => allRows.filter((row) => rowMatches(row, filter)), [allRows, filter]);
+  const dupRolls = useMemo(() => duplicateRolls(allRows), [allRows]);
+  const rows = useMemo(() => {
+    const matched = allRows.filter((row) => rowMatches(row, filter, dupRolls));
+    return filter === "duplicates" ? groupDuplicates(matched) : matched;
+  }, [allRows, filter, dupRolls]);
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const [savingPage, setSavingPage] = useState<number | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
@@ -343,13 +399,13 @@ export function ScanSheetTable({
   }
 
   const readyCount = batch.length;
-  const failedCount = failures.length;
-  const duplicateCount = failures.filter((failure) => isDuplicateRollError(failure.message)).length;
+  const failedCount = allRows.filter((row) => rowMatches(row, "failed", dupRolls)).length;
+  const duplicateCount = allRows.filter((row) => inDuplicateGroup(row, dupRolls)).length;
   const filterTabs: { id: RowFilter; label: string; count: number; tone: string }[] = [
-    { id: "all", label: "All", count: readyCount + failedCount, tone: "text-neutral-900" },
+    { id: "all", label: "All", count: allRows.length, tone: "text-neutral-900" },
     { id: "ready", label: "Ready", count: readyCount, tone: "text-emerald-800" },
     { id: "failed", label: "Failed", count: failedCount, tone: "text-red-700" },
-    { id: "duplicates", label: "Duplicates", count: duplicateCount, tone: "text-amber-700" },
+    { id: "duplicates", label: "Duplicates", count: duplicateCount, tone: "bg-yellow-300 text-neutral-900" },
   ];
   const editingItem =
     editingPreviewId == null
@@ -370,7 +426,7 @@ export function ScanSheetTable({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {(readyCount > 0 || failedCount > 0) && !savingAll ? (
+      {allRows.length > 0 && !savingAll ? (
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-100 bg-neutral-50/60 px-4 py-2">
           <div role="tablist" className="inline-flex flex-wrap rounded-lg bg-neutral-200/70 p-0.5">
             {filterTabs.map((tab) => (
@@ -445,20 +501,50 @@ export function ScanSheetTable({
                 </td>
               </tr>
             ) : null}
-            {rows.map((row) => {
+            {rows.map((row, index) => {
+              const dup = inDuplicateGroup(row, dupRolls);
+              const roll = rowRoll(row);
+              const previous = index > 0 ? rows[index - 1] : undefined;
+              const groupSize =
+                filter === "duplicates" && roll
+                  ? rows.filter((other) => rowRoll(other) === roll).length
+                  : 1;
+              const groupHeader =
+                filter === "duplicates" && (!previous || !roll || rowRoll(previous) !== roll) ? (
+                  <tr className="bg-yellow-300">
+                    <td
+                      colSpan={5}
+                      className="border-t-4 border-white px-2 py-1.5 text-xs font-semibold text-neutral-900"
+                    >
+                      Reg {roll || "—"}
+                      <span className="ml-1.5 font-normal text-neutral-700">
+                        · {groupSize} {groupSize === 1 ? "sheet" : "sheets"}
+                      </span>
+                    </td>
+                  </tr>
+                ) : null;
               if (row.kind === "ready") {
                 const item = row.item;
                 const scan = item.scan;
                 const busy = savingAll || saving.has(item.previewId);
+                const tone = dup
+                  ? YELLOW
+                  : {
+                      row: "border-t border-emerald-100 bg-emerald-50/50 hover:bg-emerald-50",
+                      text: "text-emerald-900",
+                      strong: "text-emerald-950",
+                      muted: "text-emerald-800/70",
+                      icon: "text-emerald-800 hover:bg-emerald-100 hover:text-emerald-950",
+                      button: "border-emerald-300 text-emerald-900",
+                    };
                 return (
-                  <tr
-                    key={`ready-${item.previewId}`}
-                    className="border-t border-emerald-100 bg-emerald-50/50 hover:bg-emerald-50"
-                  >
-                    <td className="px-2 py-1.5 tabular-nums text-emerald-900">
+                  <Fragment key={`ready-${item.previewId}`}>
+                  {groupHeader}
+                  <tr className={tone.row}>
+                    <td className={cn("px-2 py-1.5 tabular-nums", tone.text)}>
                       {item.pdfPage != null ? item.pdfPage : "—"}
                     </td>
-                    <td className="truncate px-2 py-1.5 font-medium text-emerald-950">
+                    <td className={cn("truncate px-2 py-1.5 font-medium", tone.strong)}>
                       {portal !== "teacher" && isUnnamedStudent(scan.student.name) ? (
                         <button
                           type="button"
@@ -472,18 +558,23 @@ export function ScanSheetTable({
                       ) : (
                         scan.student.name
                       )}
-                      <span className="ml-1.5 font-normal text-emerald-800/70">
+                      <span className={cn("ml-1.5 font-normal", tone.muted)}>
                         Class {scan.student.classLevel}-{scan.student.sectionName?.trim() || "A"}
                       </span>
+                      {dup ? (
+                        <span className="ml-1.5 rounded bg-yellow-300 px-1 py-0.5 text-[10px] font-semibold text-neutral-900">
+                          Ready · duplicate
+                        </span>
+                      ) : null}
                     </td>
-                    <td className="px-2 py-1.5 tabular-nums text-emerald-900">
+                    <td className={cn("px-2 py-1.5 tabular-nums", tone.text)}>
                       <div className="flex items-center gap-1.5">
                         <span className="whitespace-nowrap">{scan.student.rollNo || "—"}</span>
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="h-7 w-7 shrink-0 p-0 text-emerald-800 hover:bg-emerald-100 hover:text-emerald-950"
+                          className={cn("h-7 w-7 shrink-0 p-0", tone.icon)}
                           title="Edit registration / name"
                           disabled={savingAll || busy}
                           onClick={() => setEditingPreviewId(item.previewId)}
@@ -493,7 +584,12 @@ export function ScanSheetTable({
                         </Button>
                       </div>
                     </td>
-                    <td className="whitespace-nowrap px-2 py-1.5 font-semibold tabular-nums text-emerald-900">
+                    <td
+                      className={cn(
+                        "whitespace-nowrap px-2 py-1.5 font-semibold tabular-nums",
+                        tone.text,
+                      )}
+                    >
                       {formatMarks(scan.total)}/{formatMarks(scan.maxTotal)}
                     </td>
                     <td className="px-2 py-1.5">
@@ -502,7 +598,7 @@ export function ScanSheetTable({
                           type="button"
                           variant="outline"
                           size="sm"
-                          className="h-7 gap-1 border-emerald-300 px-1.5 text-xs text-emerald-900 sm:px-2"
+                          className={cn("h-7 gap-1 px-1.5 text-xs sm:px-2", tone.button)}
                           onClick={() => setViewing({ kind: "ready", item })}
                           disabled={savingAll}
                           title="View OMR"
@@ -514,7 +610,7 @@ export function ScanSheetTable({
                           type="button"
                           variant="outline"
                           size="sm"
-                          className="h-7 border-emerald-300 px-1.5 text-xs text-emerald-900 sm:px-2"
+                          className={cn("h-7 px-1.5 text-xs sm:px-2", tone.button)}
                           disabled={savingAll}
                           title="View details"
                           onClick={() => {
@@ -531,7 +627,7 @@ export function ScanSheetTable({
                           type="button"
                           variant="outline"
                           size="sm"
-                          className="h-7 gap-1 border-emerald-300 px-1.5 text-xs text-emerald-900 sm:px-2"
+                          className={cn("h-7 gap-1 px-1.5 text-xs sm:px-2", tone.button)}
                           disabled={savingAll || downloading === item.previewId}
                           onClick={() => void handleDownloadReady(item)}
                           title="Download"
@@ -546,7 +642,12 @@ export function ScanSheetTable({
                         <Button
                           type="button"
                           size="sm"
-                          className="h-7 bg-emerald-700 px-2.5 text-xs hover:bg-emerald-800"
+                          className={cn(
+                            "h-7 px-2.5 text-xs",
+                            dup
+                              ? "bg-yellow-400 text-neutral-900 hover:bg-yellow-500"
+                              : "bg-emerald-700 hover:bg-emerald-800",
+                          )}
                           disabled={busy}
                           onClick={() => onSaveOne(item)}
                         >
@@ -558,22 +659,32 @@ export function ScanSheetTable({
                       </div>
                     </td>
                   </tr>
+                  </Fragment>
                 );
               }
 
               const failure = row.failure;
               const recoverRoll = canRecoverRoll(failure.message);
               const isDup = isDuplicateRollError(failure.message);
+              const tone = dup
+                ? YELLOW
+                : {
+                    row: "border-t border-red-100 bg-red-50/60 hover:bg-red-50",
+                    text: "text-red-900",
+                    strong: "text-red-800",
+                    muted: "text-red-800/80",
+                    icon: "text-red-800 hover:bg-red-100 hover:text-red-950",
+                    button: "border-red-300 text-red-900",
+                  };
               return (
-                <tr
-                  key={`failed-${failure.page}`}
-                  className="border-t border-red-100 bg-red-50/60 hover:bg-red-50"
-                >
-                  <td className="px-2 py-1.5 tabular-nums text-red-900">{failure.page}</td>
-                  <td className="truncate px-2 py-1.5 text-xs leading-snug text-red-800">
+                <Fragment key={`failed-${failure.page}`}>
+                {groupHeader}
+                <tr className={tone.row}>
+                  <td className={cn("px-2 py-1.5 tabular-nums", tone.text)}>{failure.page}</td>
+                  <td className={cn("truncate px-2 py-1.5 text-xs leading-snug", tone.strong)}>
                     {isDup ? "Duplicate registration" : displayScanError(failure.message)}
                   </td>
-                  <td className="px-2 py-1.5 tabular-nums text-red-800/80">
+                  <td className={cn("px-2 py-1.5 tabular-nums", tone.muted)}>
                     {recoverRoll && !failure.hasImage && !failure.previewId ? (
                       <span className="text-[11px] text-red-800">No page image</span>
                     ) : (
@@ -584,7 +695,7 @@ export function ScanSheetTable({
                             type="button"
                             variant="ghost"
                             size="sm"
-                            className="h-7 w-7 shrink-0 p-0 text-red-800 hover:bg-red-100 hover:text-red-950"
+                            className={cn("h-7 w-7 shrink-0 p-0", tone.icon)}
                             title="Enter registration / name"
                             disabled={savingAll || savingPage === failure.page}
                             onClick={() => setEditingFailurePage(failure.page)}
@@ -596,7 +707,12 @@ export function ScanSheetTable({
                       </div>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1.5 font-semibold tabular-nums text-red-900">
+                  <td
+                    className={cn(
+                      "whitespace-nowrap px-2 py-1.5 font-semibold tabular-nums",
+                      tone.text,
+                    )}
+                  >
                     {failure.total != null && failure.maxTotal != null
                       ? `${formatMarks(failure.total)}/${formatMarks(failure.maxTotal)}`
                       : "—"}
@@ -609,7 +725,7 @@ export function ScanSheetTable({
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="h-7 gap-1 border-red-300 px-1.5 text-xs text-red-900 sm:px-2"
+                            className={cn("h-7 gap-1 px-1.5 text-xs sm:px-2", tone.button)}
                             onClick={() => setViewing({ kind: "failed", failure })}
                             title="View OMR"
                           >
@@ -620,7 +736,7 @@ export function ScanSheetTable({
                             type="button"
                             variant="outline"
                             size="sm"
-                            className="h-7 gap-1 border-red-300 px-1.5 text-xs text-red-900 sm:px-2"
+                            className={cn("h-7 gap-1 px-1.5 text-xs sm:px-2", tone.button)}
                             disabled={downloading === `failed-${failure.page}`}
                             onClick={() => void handleDownloadFailed(failure)}
                             title="Download"
@@ -637,6 +753,7 @@ export function ScanSheetTable({
                     </div>
                   </td>
                 </tr>
+                </Fragment>
               );
             })}
           </tbody>
@@ -729,7 +846,14 @@ export function ScanSheetTable({
                         ? ` · ${formatMarks(editingFailure.total)}/${formatMarks(editingFailure.maxTotal)}`
                         : ""}
                     </p>
-                    <p className="mt-1 text-xs leading-snug text-red-700">
+                    <p
+                      className={cn(
+                        "mt-1 text-xs leading-snug",
+                        isDuplicateRollError(editingFailure.message)
+                          ? "text-yellow-800"
+                          : "text-red-700",
+                      )}
+                    >
                       {isDuplicateRollError(editingFailure.message)
                         ? "Duplicate registration"
                         : displayScanError(editingFailure.message)}
@@ -900,7 +1024,14 @@ export function ScanSheetTable({
             <>
               <SheetHeader className="shrink-0 border-b border-neutral-100 px-4 py-3">
                 <SheetTitle>PDF page {viewingFailed.page}</SheetTitle>
-                <p className="text-sm text-red-700">{displayScanError(viewingFailed.message)}</p>
+                <p
+                  className={cn(
+                    "text-sm",
+                    isDuplicateRollError(viewingFailed.message) ? "text-yellow-800" : "text-red-700",
+                  )}
+                >
+                  {displayScanError(viewingFailed.message)}
+                </p>
                 {viewingFailed.total != null && viewingFailed.maxTotal != null ? (
                   <p className="text-sm font-semibold tabular-nums text-neutral-800">
                     Score {formatMarks(viewingFailed.total)}/{formatMarks(viewingFailed.maxTotal)}
