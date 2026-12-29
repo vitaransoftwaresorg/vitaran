@@ -25,6 +25,7 @@ export const answerKeySummarySelect = {
   wrongMarks: true,
   schoolId: true,
   school: { select: { id: true, name: true, code: true } },
+  schoolOverride: true,
   sectionId: true,
   section: { select: { id: true, name: true, classLevel: true } },
 } satisfies Prisma.AnswerKeySelect;
@@ -104,6 +105,7 @@ export function findDraftAnswerKey(slot: {
       classLevel: slot.classLevel,
       type: slot.type,
       schoolId: slot.schoolId,
+      schoolOverride: false,
       OR: [{ answers: { equals: {} } }, { answers: { equals: Prisma.DbNull } }, { answers: { equals: Prisma.JsonNull } }],
     },
     select: answerKeyDetailSelect,
@@ -148,18 +150,21 @@ export function findPlatformAnswerKeyByTestId(
   });
 }
 
-/** School override for a test ID — sectionId null means school-wide / whole-class. */
+/** School-owned key for a test ID — sectionId null means school-wide / whole-class. */
 export function findSchoolAnswerKeyByTestId(
   testId: string,
   schoolId: string,
   sectionId: string | null,
   exceptId?: string,
+  scope?: { programCode?: string; schoolOverride?: boolean },
 ) {
   return prisma.answerKey.findFirst({
     where: {
       testId,
       schoolId,
       sectionId,
+      ...(scope?.programCode ? { programCode: scope.programCode } : {}),
+      ...(scope?.schoolOverride != null ? { schoolOverride: scope.schoolOverride } : {}),
       ...(exceptId ? { id: { not: exceptId } } : {}),
     },
     select: answerKeyDetailSelect,
@@ -181,6 +186,7 @@ export function findSchoolSectionAnswerKeySlot(slot: {
       programCode: slot.programCode,
       testNumber: slot.testNumber,
       classLevel: slot.classLevel,
+      schoolOverride: true,
     },
     select: answerKeyDetailSelect,
     orderBy: { updatedAt: "desc" },

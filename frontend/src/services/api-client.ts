@@ -23,6 +23,39 @@ export function buildApiUrl(path: string): string {
   return `${getApiUrl()}${API_V1_PREFIX}${normalizedPath}`;
 }
 
+function connectionErrorMessage(error: unknown) {
+  if (error instanceof Error && error.cause instanceof Error && error.cause.message) {
+    return error.cause.message;
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return "network error";
+}
+
+function isConnectionError(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  const cause = error.cause as { code?: string; errors?: Array<{ code?: string }> } | undefined;
+  const codes = [cause?.code, ...(cause?.errors ?? []).map((item) => item?.code)];
+  return (
+    error.message === "fetch failed" ||
+    codes.some((code) => code === "ECONNREFUSED" || code === "ECONNRESET")
+  );
+}
+
+/** The API can refuse connections for a moment while the dev server restarts. */
+async function fetchApi(url: string, init: RequestInit) {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 12; attempt++) {
+    try {
+      return await fetch(url, init);
+    } catch (error) {
+      lastError = error;
+      if (!isConnectionError(error) || attempt === 12) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
+  throw lastError;
+}
+
 export async function apiClient<T>(
   path: string,
   options: ApiRequestOptions = {},
@@ -42,22 +75,17 @@ export async function apiClient<T>(
   }
 
   const url = buildApiUrl(path);
+  const requestBody = body === undefined ? undefined : isBinary ? body : JSON.stringify(body);
 
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await fetchApi(url, {
       ...init,
       headers: requestHeaders,
-      body: body === undefined ? undefined : isBinary ? body : JSON.stringify(body),
+      body: requestBody,
     });
   } catch (error) {
-    const cause =
-      error instanceof Error && error.cause instanceof Error
-        ? error.cause.message
-        : error instanceof Error
-          ? error.message
-          : "network error";
-    throw new ApiError(`Could not reach the API: ${cause}`, 503);
+    throw new ApiError(`Could not reach the API: ${connectionErrorMessage(error)}`, 503);
   }
 
   if (response.status === 204) {

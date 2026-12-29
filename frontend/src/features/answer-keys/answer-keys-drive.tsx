@@ -43,19 +43,29 @@ type AnswerKeysDriveProps = {
 
 function scopedItems(items: AnswerKey[], path: DrivePath) {
   return items.filter((item) => {
-    if (path.schoolId) return item.school?.id === path.schoolId;
+    // Customized Answer Keys only. School keys stay on the School Keys drive.
+    if (path.schoolId) return item.school?.id === path.schoolId && !item.schoolOverride;
     // Platform Answer Keys only — school keys (same test ID) live under School Keys.
     if (path.program) {
-      return item.type === "REGULAR" && !item.school && item.program === path.program;
+      return item.type === "REGULAR" && !item.school && !item.schoolOverride && item.program === path.program;
     }
     return false;
   });
+}
+
+function usableAnswerKey(item: AnswerKey) {
+  return (item.answerCount ?? 0) > 0 || Boolean(enteredTestId(item.testId));
 }
 
 function fileForClass(items: AnswerKey[], path: DrivePath, classLevel: number) {
   const matches = scopedItems(items, path).filter(
     (item) => item.testNumber === path.testNumber && item.classLevel === classLevel,
   );
+  if (path.schoolId) {
+    // One paper per customized class. A newer empty draft must not hide the saved key.
+    const usable = matches.filter(usableAnswerKey);
+    return (usable.length > 0 ? usable : matches)[0];
+  }
   return matches.find((item) => !item.school) ?? matches[0];
 }
 

@@ -397,6 +397,8 @@ model AnswerKey {
   type        SchoolType
   schoolId    String?    @map("school_id") @db.Uuid
   school      School?    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  /// School Keys override. Customized Answer Keys stay false and remain the school's base key.
+  schoolOverride Boolean @default(false) @map("school_override")
   /// When set, this key overrides the platform key for one school section.
   sectionId   String?    @map("section_id") @db.Uuid
   section     SchoolSection? @relation(fields: [sectionId], references: [id], onDelete: Cascade)
@@ -433,7 +435,7 @@ model AnswerKey {
   omScans     OmScan[]
   objections  AnswerKeyObjection[]
 
-  /// Uniqueness (SQL partial indexes): platform one-per-(testId, program); school/section may reuse testId.
+  /// Uniqueness (SQL partial indexes): platform one-per-(testId, program); school overrides one-per-(testId, school, program, section).
   @@index([createdAt])
   @@index([schoolId])
   @@index([sectionId])

@@ -410,6 +410,7 @@ async function findMatchingAnswerKey(meta: ResultSetMeta, classLevel: number) {
       });
   const score = (key: (typeof keys)[number]) =>
     (key.classLevel === classLevel ? 8 : 0) +
+    (key.schoolOverride ? 4 : 0) +
     (key.school?.id === meta.schoolId ? 2 : 0) +
     (enteredTestId(key.testId) ? 1 : 0) -
     Math.abs(key.classLevel - classLevel) * 0.01;

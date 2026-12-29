@@ -4,6 +4,7 @@ import type {
   EnsureSchoolSectionKeyInput,
   ListAnswerKeysQuery,
   SaveAnswerKeyAnswersInput,
+  SchoolKeyCountsQuery,
   SchoolSectionKeysQuery,
   SchoolTestsQuery,
   SetAnswerKeyTestIdInput,
@@ -34,6 +35,11 @@ export const listSchoolSectionKeys: RequestHandler = async (req, res) => {
     res,
     await answerKeyService.listSchoolSectionKeyBoard(req.query as unknown as SchoolSectionKeysQuery),
   );
+};
+
+export const listSchoolKeyCounts: RequestHandler = async (req, res) => {
+  const { schoolId } = req.query as unknown as SchoolKeyCountsQuery;
+  sendSuccess(res, await answerKeyService.listSchoolKeyCounts(schoolId));
 };
 
 export const ensureSchoolSectionKey: RequestHandler = async (req, res) => {

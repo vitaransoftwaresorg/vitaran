@@ -41,15 +41,21 @@ export const schoolSectionKeysQuerySchema = z
     schoolId: z.uuid(),
     sectionId: z.uuid().optional(),
     classLevel: z.coerce.number().int().min(1).max(12).optional(),
+    programCode: z.string().trim().min(1).max(64).optional(),
   })
-  .refine((value) => Boolean(value.sectionId || value.classLevel), {
-    message: "Select a section or class",
+  .refine((value) => Boolean(value.sectionId || (value.classLevel && value.programCode)), {
+    message: "Select a program and class",
   });
+
+export const schoolKeyCountsQuerySchema = z.object({
+  schoolId: z.uuid().optional(),
+});
 
 export const ensureSchoolSectionKeySchema = z.object({
   platformKeyId: z.uuid(),
   schoolId: z.uuid(),
   sectionId: z.uuid().optional().nullable(),
+  programCode: z.string().trim().min(1).max(64).optional(),
 });
 
 export const answerKeyIdParamsSchema = z.object({
@@ -112,6 +118,7 @@ export const checkTestIdQuerySchema = z.object({
 export type UploadAnswerKeyQuery = z.infer<typeof uploadAnswerKeyQuerySchema>;
 export type UpdateAnswerKeyQuery = z.infer<typeof updateAnswerKeyQuerySchema>;
 export type SchoolSectionKeysQuery = z.infer<typeof schoolSectionKeysQuerySchema>;
+export type SchoolKeyCountsQuery = z.infer<typeof schoolKeyCountsQuerySchema>;
 export type EnsureSchoolSectionKeyInput = z.infer<typeof ensureSchoolSectionKeySchema>;
 export type ListAnswerKeysQuery = z.infer<typeof listAnswerKeysQuerySchema>;
 export type SchoolTestsQuery = z.infer<typeof schoolTestsQuerySchema>;

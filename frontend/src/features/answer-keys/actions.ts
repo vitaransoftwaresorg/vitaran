@@ -93,6 +93,7 @@ export async function ensureSchoolSectionKeyAction(input: {
   platformKeyId: string;
   schoolId: string;
   sectionId?: string | null;
+  programCode?: string;
 }): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
   try {
     const created = await answerKeyService.ensureSchoolSectionKey(input);

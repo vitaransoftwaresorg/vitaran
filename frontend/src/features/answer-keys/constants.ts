@@ -3,8 +3,8 @@ export const ANSWER_KEY_NOUN = "answer key";
 export const ANSWER_KEYS_PATH = "/admin/answer-keys";
 
 /**
- * Per-school override keys for regular schools (OMR prefers these over platform keys).
- * Customized schools enter keys under Answer Keys only — they are not listed here.
+ * Per-school override keys (OMR can score with these instead of the base key).
+ * Regular schools override the platform key. Customized schools override their customized key.
  */
 export const SCHOOL_KEYS_PATH = "/admin/school-keys";
 
