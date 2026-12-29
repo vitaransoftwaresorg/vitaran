@@ -238,9 +238,18 @@ export function ScanCamera({
       ? schoolKeyPick
       : "";
   const programKeyReady = !showProgramKeyPicker || programKeyPick != null;
-  const hasPlatformKey = (checked?.ok ? checked.keys : []).some(
-    (row) => !row.owner || row.owner === "Platform",
-  );
+  const hasPlatformKey =
+    programKeys.length > 0 ||
+    (checked?.ok ? checked.keys : []).some(
+      (row) => row.keyKind === "platform" || row.keyKind === "customized",
+    );
+  const baseKeyLabel = (checked?.ok ? checked.keys : []).some(
+    (row) =>
+      row.keyKind === "customized" &&
+      (!selectedProgramCode || row.programCode === selectedProgramCode),
+  )
+    ? "Customized key"
+    : "Platform";
   const schoolKeyReady =
     !showSchoolKeyPicker ||
     (schoolKeyPick != null && (hasPlatformKey || schoolKeyPick !== SCHOOL_KEY_PLATFORM));
@@ -424,7 +433,7 @@ export function ScanCamera({
     // Hidden unless this regular test ID already has at least one school key.
     if (!showSchoolKeyPicker) return null;
     const items = [
-      ...(hasPlatformKey ? [{ value: SCHOOL_KEY_PLATFORM, label: "Platform" }] : []),
+      ...(hasPlatformKey ? [{ value: SCHOOL_KEY_PLATFORM, label: baseKeyLabel }] : []),
       ...schoolKeys.map((row) => ({
         value: row.id,
         label: row.sectionName?.trim()
@@ -464,7 +473,7 @@ export function ScanCamera({
           </SelectContent>
         </Select>
         <p className="text-[11px] text-neutral-500">
-          Platform scores with the platform key. School key scores with that school key only.
+          {baseKeyLabel} scores with that key. School key scores with that school key only.
         </p>
       </div>
     );
@@ -474,7 +483,7 @@ export function ScanCamera({
   const chosenKeyLine = !showSchoolKeyPicker
     ? null
     : schoolKeyPick === SCHOOL_KEY_PLATFORM
-      ? "Platform"
+      ? baseKeyLabel
       : chosenSchool
         ? chosenSchool.sectionName?.trim()
           ? `School key · ${chosenSchool.schoolName} · Section ${chosenSchool.sectionName.trim()}`
@@ -508,7 +517,11 @@ export function ScanCamera({
               key={`${key.owner ?? "platform"}:${key.sectionName ?? ""}:${key.programCode}:${key.classLevel}:${key.testNumber}:${index}`}
               className="font-semibold"
             >
-              {key.keyKind === "school" ? "School key" : "Platform"}
+              {key.keyKind === "school"
+                ? "School key"
+                : key.keyKind === "customized"
+                  ? "Customized key"
+                  : "Platform"}
               {key.owner && key.owner !== "Platform" ? ` · ${key.owner}` : ""}
               {key.sectionName ? ` · Section ${key.sectionName}` : ""}
               {` · ${key.programName} · Test ${key.testNumber} · Class ${key.classLevel}`}
@@ -523,9 +536,11 @@ export function ScanCamera({
             key={`${key.programCode}:${key.classLevel}:${key.testNumber}:${index}`}
             className="font-semibold"
           >
-            {(key.keyKind === "school" || (key.owner && key.owner !== "Platform"))
+            {key.keyKind === "school"
               ? "School key"
-              : "Platform"}
+              : key.keyKind === "customized" || (key.owner && key.owner !== "Platform")
+                ? "Customized key"
+                : "Platform"}
             {` · ${key.programName} · Test ${key.testNumber} · Class ${key.classLevel}`}
           </p>
         ))}

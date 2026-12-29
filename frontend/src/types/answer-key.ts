@@ -152,6 +152,8 @@ export type AnswerKey = PdfDocument & Publishable & {
   testId: string;
   /** Set only for customized / school override keys. */
   school: SchoolRef | null;
+  /** True for School Keys overrides. Customized Answer Keys stay false. */
+  schoolOverride?: boolean;
   /** Set for section school keys (School Keys admin). */
   sectionId?: string | null;
   section?: { id: string; name: string; classLevel: number } | null;

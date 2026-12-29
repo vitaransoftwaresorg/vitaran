@@ -6,6 +6,7 @@ import type {
   AnswerKeySummary,
 } from "../repositories/answer-key.repository.js";
 import * as programRepository from "../repositories/program.repository.js";
+import * as schoolClassRepository from "../repositories/school-class.repository.js";
 import * as schoolRepository from "../repositories/school.repository.js";
 import * as sectionRepository from "../repositories/section.repository.js";
 import type {
@@ -117,6 +118,7 @@ function toAnswerKeyDto(
     answerCount: Object.keys(answers).length,
     correctionCount: corrections.length,
     school: row.school && toSchoolRef(row.school),
+    schoolOverride: Boolean(row.schoolOverride),
     sectionId: row.sectionId ?? null,
     section: row.section
       ? { id: row.section.id, name: row.section.name, classLevel: row.section.classLevel }
@@ -139,7 +141,7 @@ const classLevelIssue = (message: string) =>
   new AppError(400, message, [{ path: ["classLevel"], message }]);
 
 type TestIdScope =
-  | { schoolId: string; sectionId: string | null }
+  | { schoolId: string; sectionId: string | null; programCode: string; schoolOverride: boolean }
   | { programCode: string };
 
 /**
@@ -182,6 +184,10 @@ async function assertUniqueTestId(
           scope.schoolId,
           scope.sectionId,
           exceptId,
+          {
+            schoolOverride: scope.schoolOverride,
+            ...(scope.schoolOverride ? { programCode: scope.programCode } : {}),
+          },
         )
       : await answerKeyRepository.findPlatformAnswerKeyByTestId(
           testId,
@@ -194,7 +200,9 @@ async function assertUniqueTestId(
         path: ["testId"],
         message:
           scope && "schoolId" in scope
-            ? "This test ID is already used by another school key for this section."
+            ? scope.schoolOverride
+              ? "This test ID is already used by another school key for this program."
+              : "This test ID is already used by another key for this school."
             : "This test ID is already used for this program. Other programs may reuse it.",
       },
     ]);
@@ -214,6 +222,10 @@ export async function checkAnswerKeyTestId(testId: string, exceptId?: string) {
         current.schoolId,
         current.sectionId ?? null,
         exceptId,
+        {
+          schoolOverride: Boolean(current.schoolOverride),
+          ...(current.schoolOverride ? { programCode: current.programCode } : {}),
+        },
       )
     : await answerKeyRepository.findPlatformAnswerKeyByTestId(
         testId,
@@ -300,11 +312,19 @@ async function resolveSchoolId(type: SchoolType, schoolId?: string) {
 function schoolAccessFilter(
   school: Pick<SchoolAccountDto, "id" | "type" | "programCodes">,
 ): Prisma.AnswerKeyWhereInput {
+  // Customized Answer Keys belong to the school. Older papers can keep a previous
+  // program code after Programs & classes changes; School Keys stay excluded.
+  if (school.type === SchoolType.CUSTOMIZED) {
+    return {
+      schoolId: school.id,
+      schoolOverride: false,
+      type: SchoolType.CUSTOMIZED,
+    };
+  }
   return {
     programCode: { in: school.programCodes },
-    ...(school.type === SchoolType.CUSTOMIZED
-      ? { schoolId: school.id }
-      : { type: SchoolType.REGULAR }),
+    schoolOverride: false,
+    type: SchoolType.REGULAR,
   };
 }
 
@@ -322,6 +342,7 @@ export async function listRecentAnswerKeys({
       testNumber,
       type,
       sectionId: null,
+      schoolOverride: false,
       ...(schoolId ? {} : { schoolId: null }),
       ...(program ? { programCode: program } : {}),
     },
@@ -420,10 +441,13 @@ export async function listSchoolTestsForResults(schoolId: string) {
         enteredTestId(key.testId),
     );
     const sectionKey = sectionId
-      ? pool.find((key) => key.sectionId === sectionId)
+      ? pool.find((key) => key.schoolOverride && key.sectionId === sectionId) ??
+        pool.find((key) => key.sectionId === sectionId)
       : undefined;
     if (sectionKey) return enteredTestId(sectionKey.testId);
-    const classKey = pool.find((key) => !key.sectionId);
+    const classKey =
+      pool.find((key) => key.schoolOverride && !key.sectionId) ??
+      pool.find((key) => !key.sectionId);
     return enteredTestId(classKey?.testId);
   };
 
@@ -621,7 +645,7 @@ export async function uploadAnswerKey({ schoolId, program, ...meta }: UploadAnsw
     meta.testId,
     undefined,
     resolvedSchoolId
-      ? { schoolId: resolvedSchoolId, sectionId: null }
+      ? { schoolId: resolvedSchoolId, sectionId: null, programCode: program, schoolOverride: false }
       : { programCode: program },
   );
 
@@ -642,6 +666,7 @@ export async function uploadAnswerKey({ schoolId, program, ...meta }: UploadAnsw
     classLevel: meta.classLevel,
     programCode: program,
     schoolId: resolvedSchoolId,
+    schoolOverride: false,
     ...emptyKeyFile(),
     ...(await blankKeyFields(program, meta.classLevel)),
   });
@@ -657,28 +682,27 @@ export async function uploadAnswerKey({ schoolId, program, ...meta }: UploadAnsw
 export async function updateAnswerKey(id: string, { schoolId, program, ...meta }: UpdateAnswerKeyQuery) {
   const existing = await answerKeyRepository.findAnswerKeyById(id);
   if (!existing) throw new AppError(404, "Answer key not found");
-  const resolvedSchoolId = await resolveSchoolId(meta.type, schoolId);
-  await assertProgramClass(meta.type, program, meta.classLevel, resolvedSchoolId);
+  // School Keys stay on their school and program. A metadata edit must not move or detach them.
+  const resolvedSchoolId = existing.schoolOverride
+    ? existing.schoolId
+    : await resolveSchoolId(meta.type, schoolId);
+  const nextProgram = existing.schoolOverride ? existing.programCode : program;
+  const nextType = existing.schoolOverride ? existing.type : meta.type;
+  await assertProgramClass(nextType, nextProgram, meta.classLevel, resolvedSchoolId);
   assertTestIdFitsType(
     meta.testId ?? existing.testId ?? undefined,
-    meta.type,
+    nextType,
     meta.classLevel,
     existing,
   );
-  await assertUniqueTestId(
-    meta.testId,
-    id,
-    resolvedSchoolId
-      ? { schoolId: resolvedSchoolId, sectionId: existing.sectionId ?? null }
-      : { programCode: program },
-  );
+  await assertUniqueTestId(meta.testId, id, testIdScope({ ...existing, programCode: nextProgram }));
 
   const answerKey = await answerKeyRepository.updateAnswerKey(id, {
-    type: meta.type,
+    type: nextType,
     ...(meta.testId ? { testId: meta.testId } : {}),
     testNumber: meta.testNumber,
     classLevel: meta.classLevel,
-    programCode: program,
+    programCode: nextProgram,
     schoolId: resolvedSchoolId,
   });
   // The key may have moved to another school, so tell every school.
@@ -686,20 +710,86 @@ export async function updateAnswerKey(id: string, { schoolId, program, ...meta }
   return answerKeyDto(answerKey);
 }
 
+/** Base key School Keys can override: platform key, or this customized school's own key. */
+function baseKeyFilter(school: { id: string; type: SchoolType }, programCode: string, classLevel: number) {
+  if (school.type === SchoolType.CUSTOMIZED) {
+    return {
+      schoolId: school.id,
+      schoolOverride: false,
+      type: SchoolType.CUSTOMIZED,
+      programCode,
+      classLevel,
+      sectionId: null,
+    } satisfies Prisma.AnswerKeyWhereInput;
+  }
+  return {
+    schoolId: null,
+    schoolOverride: false,
+    type: SchoolType.REGULAR,
+    programCode,
+    classLevel,
+    sectionId: null,
+  } satisfies Prisma.AnswerKeyWhereInput;
+}
+
+/** Class or section on this school uses the program, even if enrollment rows lag behind. */
+async function schoolRunsProgramClass(schoolId: string, programCode: string, classLevel: number) {
+  const [sections, wholeClasses] = await Promise.all([
+    sectionRepository.listSectionsBySchool(schoolId),
+    schoolClassRepository.listSchoolClassesBySchool(schoolId),
+  ]);
+  return (
+    sections.some(
+      (row) => row.classLevel === classLevel && row.program.code === programCode,
+    ) ||
+    wholeClasses.some(
+      (row) => row.classLevel === classLevel && row.program.code === programCode,
+    )
+  );
+}
+
+function usableBaseKey(key: { answers: unknown; testId: string | null }) {
+  return Object.keys(asAnswers(key.answers)).length > 0 || Boolean(enteredTestId(key.testId));
+}
+
 /**
- * List platform answer keys for a school section (or whole class) and any school override.
- * OMR uses the school key when present, otherwise the platform ("our") key.
+ * Customized Answer Keys are one paper per class. Prefer a saved key on this
+ * program. An empty draft, or a class key saved under another program code,
+ * must not hide the class paper.
+ */
+async function loadCustomizedBaseKeys(schoolId: string, programCode: string, classLevel: number) {
+  const classKeys = await answerKeyRepository.findAnswerKeys({
+    schoolId,
+    schoolOverride: false,
+    type: SchoolType.CUSTOMIZED,
+    classLevel,
+    sectionId: null,
+  });
+  const usable = classKeys.filter(usableBaseKey);
+  const exact = usable.filter((key) => key.programCode === programCode);
+  const pool = exact.length > 0 ? exact : usable;
+  const byTest = new Map<number, (typeof pool)[number]>();
+  for (const key of pool) {
+    if (!byTest.has(key.testNumber)) byTest.set(key.testNumber, key);
+  }
+  return [...byTest.values()];
+}
+
+/**
+ * List base answer keys for one school program + class, plus that program's school overrides.
+ * A key on another program is never matched here.
  */
 export async function listSchoolSectionKeyBoard(input: {
   schoolId: string;
   sectionId?: string;
   classLevel?: number;
+  programCode?: string;
 }) {
   const school = await schoolRepository.findSchoolById(input.schoolId);
   if (!school) throw new AppError(404, "School not found");
 
   let classLevel = input.classLevel;
-  let programCode: string | undefined;
+  let programCode = input.programCode?.trim().toUpperCase() || undefined;
   let sectionId: string | null = null;
   let sectionName: string | null = null;
 
@@ -712,13 +802,8 @@ export async function listSchoolSectionKeyBoard(input: {
     programCode = section.program.code;
     sectionId = section.id;
     sectionName = section.name;
-  } else if (classLevel != null) {
-    const offering = school.schoolPrograms.find((row) =>
-      row.classes.some((cls) => cls.classLevel === classLevel),
-    );
-    programCode = offering?.program.code;
-  } else {
-    throw new AppError(400, "Select a section or class");
+  } else if (classLevel == null || !programCode) {
+    throw new AppError(400, "Select a program and class");
   }
 
   if (classLevel == null || !programCode) {
@@ -726,44 +811,26 @@ export async function listSchoolSectionKeyBoard(input: {
   }
 
   const level = classLevel;
-  const programCodesForClass = [
-    ...new Set(
-      [
-        programCode,
-        ...school.schoolPrograms
-          .filter(
-            (row) =>
-              row.classes.some((cls) => cls.classLevel === level) ||
-              (level >= row.program.classFrom && level <= row.program.classTo),
-          )
-          .map((row) => row.program.code),
-      ].filter(Boolean),
-    ),
-  ];
-
-  // Prefer this section’s program; if it has no platform keys yet, still list other
-  // enrolled programs for the class so School Keys isn’t empty for that section.
-  let platformKeys = await answerKeyRepository.findAnswerKeys({
-    schoolId: null,
-    type: SchoolType.REGULAR,
-    programCode,
-    classLevel: level,
-    sectionId: null,
-  });
-  if (platformKeys.length === 0 && programCodesForClass.length > 1) {
-    platformKeys = await answerKeyRepository.findAnswerKeys({
-      schoolId: null,
-      type: SchoolType.REGULAR,
-      programCode: { in: programCodesForClass },
-      classLevel: level,
-      sectionId: null,
-    });
+  const enrolled = school.schoolPrograms.some(
+    (row) =>
+      row.program.code === programCode &&
+      row.classes.some((cls) => cls.classLevel === level),
+  );
+  const runsProgram = enrolled || (await schoolRunsProgramClass(school.id, programCode, level));
+  if (!runsProgram) {
+    throw new AppError(400, "This class is not enrolled in that program");
   }
+
+  const platformKeys =
+    school.type === SchoolType.CUSTOMIZED
+      ? await loadCustomizedBaseKeys(school.id, programCode, level)
+      : await answerKeyRepository.findAnswerKeys(baseKeyFilter(school, programCode, level));
   const schoolKeys = await answerKeyRepository.findAnswerKeys({
     schoolId: school.id,
+    schoolOverride: true,
     sectionId,
     classLevel: level,
-    programCode: { in: programCodesForClass },
+    programCode,
   });
   const schoolByTest = new Map(
     schoolKeys
@@ -771,7 +838,7 @@ export async function listSchoolSectionKeyBoard(input: {
       .map((key) => [key.testId!.toLowerCase(), key]),
   );
   const schoolBySlot = new Map(
-    schoolKeys.map((key) => [`${key.testNumber}:${key.classLevel}`, key]),
+    schoolKeys.map((key) => [`${key.programCode}:${key.testNumber}:${key.classLevel}`, key]),
   );
 
   const matchedSchoolIds = new Set<string>();
@@ -781,7 +848,7 @@ export async function listSchoolSectionKeyBoard(input: {
       .map(async (platform) => {
         const override =
           (platform.testId && schoolByTest.get(platform.testId.toLowerCase())) ||
-          schoolBySlot.get(`${platform.testNumber}:${platform.classLevel}`) ||
+          schoolBySlot.get(`${programCode}:${platform.testNumber}:${platform.classLevel}`) ||
           null;
         if (override) matchedSchoolIds.add(override.id);
         return {
@@ -791,7 +858,7 @@ export async function listSchoolSectionKeyBoard(input: {
       }),
   );
 
-  // Keep school overrides after their platform key is deleted (soft link via testId only).
+  // Keep school overrides after their base key is deleted (soft link via testId only).
   const orphans = schoolKeys.filter(
     (key) =>
       !matchedSchoolIds.has(key.id) &&
@@ -815,6 +882,29 @@ export async function listSchoolSectionKeyBoard(input: {
   };
 }
 
+/** School-key counts for the School Keys drive, scoped to one school when given. */
+export async function listSchoolKeyCounts(schoolId?: string) {
+  const rows = await answerKeyRepository.findAnswerKeys({
+    schoolOverride: true,
+    ...(schoolId ? { schoolId } : { schoolId: { not: null } }),
+  });
+  const schools: Record<string, number> = {};
+  const programs: Record<string, { keyCount: number; tests: Record<string, number> }> = {};
+
+  for (const row of rows) {
+    if (!row.schoolId || !schoolKeyHasAnswers(row)) continue;
+    schools[row.schoolId] = (schools[row.schoolId] ?? 0) + 1;
+    if (!schoolId) continue;
+    const program = programs[row.programCode] ?? { keyCount: 0, tests: {} };
+    program.keyCount += 1;
+    const testKey = String(row.testNumber);
+    program.tests[testKey] = (program.tests[testKey] ?? 0) + 1;
+    programs[row.programCode] = program;
+  }
+
+  return { schools, programs };
+}
+
 /**
  * Create (or reopen) a blank school/section key linked to the platform test ID.
  * Answers start empty — admin enters them. OMR uses this key only once answers exist;
@@ -824,25 +914,36 @@ export async function ensureSchoolSectionKey(input: {
   platformKeyId: string;
   schoolId: string;
   sectionId?: string | null;
+  programCode?: string;
 }) {
   const platform = await answerKeyRepository.findAnswerKeyById(input.platformKeyId);
-  if (!platform || platform.schoolId) {
-    throw new AppError(404, "Platform answer key not found");
-  }
-  if (!enteredTestId(platform.testId)) {
-    throw new AppError(400, "Assign a test ID on the platform answer key first");
-  }
-
   const school = await schoolRepository.findSchoolById(input.schoolId);
   if (!school) throw new AppError(404, "School not found");
-  if (school.type === SchoolType.CUSTOMIZED) {
+  const baseOk =
+    platform &&
+    !platform.schoolOverride &&
+    (school.type === SchoolType.CUSTOMIZED
+      ? platform.schoolId === school.id && platform.type === SchoolType.CUSTOMIZED
+      : !platform.schoolId && platform.type === SchoolType.REGULAR);
+  if (!platform || !baseOk) {
+    throw new AppError(
+      404,
+      school.type === SchoolType.CUSTOMIZED
+        ? "Customized answer key not found"
+        : "Platform answer key not found",
+    );
+  }
+  if (!enteredTestId(platform.testId)) {
     throw new AppError(
       400,
-      "Customized schools enter answer keys under Answer Keys, not School Keys",
+      school.type === SchoolType.CUSTOMIZED
+        ? "Assign a test ID on the customized answer key first"
+        : "Assign a test ID on the platform answer key first",
     );
   }
 
   const sectionId: string | null = input.sectionId ?? null;
+  const requestedProgram = input.programCode?.trim().toUpperCase() || platform.programCode;
   if (sectionId) {
     const section = await sectionRepository.findSectionById(sectionId);
     if (!section || section.schoolId !== school.id) {
@@ -851,6 +952,17 @@ export async function ensureSchoolSectionKey(input: {
     if (section.classLevel !== platform.classLevel) {
       throw new AppError(400, `This section is Class ${section.classLevel}, but the key is Class ${platform.classLevel}`);
     }
+    if (section.program.code !== requestedProgram) {
+      throw new AppError(400, "This section belongs to a different program");
+    }
+  } else if (
+    school.type === SchoolType.CUSTOMIZED &&
+    requestedProgram !== platform.programCode &&
+    !(await schoolRunsProgramClass(school.id, requestedProgram, platform.classLevel))
+  ) {
+    throw new AppError(400, "This class is not enrolled in that program");
+  } else if (school.type !== SchoolType.CUSTOMIZED && requestedProgram !== platform.programCode) {
+    throw new AppError(400, "This school key must stay on the platform program");
   }
 
   const existing =
@@ -858,11 +970,13 @@ export async function ensureSchoolSectionKey(input: {
       platform.testId!,
       school.id,
       sectionId,
+      undefined,
+      { programCode: requestedProgram, schoolOverride: true },
     )) ||
     (await answerKeyRepository.findSchoolSectionAnswerKeySlot({
       schoolId: school.id,
       sectionId,
-      programCode: platform.programCode,
+      programCode: requestedProgram,
       testNumber: platform.testNumber,
       classLevel: platform.classLevel,
     }));
@@ -891,11 +1005,12 @@ export async function ensureSchoolSectionKey(input: {
   const created = await answerKeyRepository.createAnswerKey({
     type: school.type,
     schoolId: school.id,
+    schoolOverride: true,
     sectionId,
     testId: platform.testId,
     testNumber: platform.testNumber,
     classLevel: platform.classLevel,
-    programCode: platform.programCode,
+    programCode: requestedProgram,
     fileName: "School key",
     fileSize: 0,
     data: Buffer.alloc(0),
@@ -935,40 +1050,27 @@ function preferSchoolKeysOverPlatform(
   schoolId: string,
 ): AnswerKeySummary[] {
   const schoolSlots = new Set<string>();
-  const schoolTestIds = new Set<string>();
   for (const row of rows) {
-    if (row.schoolId !== schoolId || !schoolKeyIsLive(row)) continue;
+    if (!row.schoolOverride || row.schoolId !== schoolId || !schoolKeyIsLive(row)) continue;
     schoolSlots.add(`${row.programCode}:${row.testNumber}:${row.classLevel}`);
-    const testId = enteredTestId(row.testId);
-    if (testId) schoolTestIds.add(testId.toLowerCase());
   }
   return rows.filter((row) => {
-    // Empty / unpublished school keys stay admin-only; portals keep the platform key.
-    if (row.schoolId === schoolId && !schoolKeyIsLive(row)) return false;
-    if (row.schoolId) return true;
-    if (schoolSlots.size === 0 && schoolTestIds.size === 0) return true;
+    // Empty / unpublished school keys stay admin-only; portals keep the base key.
+    if (row.schoolOverride) return row.schoolId === schoolId && schoolKeyIsLive(row);
     const slot = `${row.programCode}:${row.testNumber}:${row.classLevel}`;
-    if (schoolSlots.has(slot)) return false;
-    const testId = enteredTestId(row.testId);
-    return !(testId && schoolTestIds.has(testId.toLowerCase()));
+    return !schoolSlots.has(slot);
   });
 }
 
 export async function listVisibleAnswerKeys(actor: ContentActor) {
   const school = contentSchool(actor);
   const rows = await answerKeyRepository.findAnswerKeys(await buildAnswerKeyAccessFilter(actor));
-  const visible =
-    school.type === SchoolType.REGULAR
-      ? preferSchoolKeysOverPlatform(rows, school.id)
-      : rows;
+  const visible = preferSchoolKeysOverPlatform(rows, school.id);
   return answerKeyDtos(visible, true);
 }
 
 export async function countVisibleAnswerKeys(actor: ContentActor) {
   const school = contentSchool(actor);
-  if (school.type !== SchoolType.REGULAR) {
-    return answerKeyRepository.countAnswerKeys(await buildAnswerKeyAccessFilter(actor));
-  }
   const rows = await answerKeyRepository.findAnswerKeys(await buildAnswerKeyAccessFilter(actor));
   return preferSchoolKeysOverPlatform(rows, school.id).length;
 }
@@ -1008,7 +1110,12 @@ export async function deleteAnswerKey(id: string) {
 
 function testIdScope(existing: AnswerKeyDetail): TestIdScope {
   return existing.schoolId
-    ? { schoolId: existing.schoolId, sectionId: existing.sectionId ?? null }
+    ? {
+        schoolId: existing.schoolId,
+        sectionId: existing.sectionId ?? null,
+        programCode: existing.programCode,
+        schoolOverride: Boolean(existing.schoolOverride),
+      }
     : { programCode: existing.programCode };
 }
 

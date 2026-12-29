@@ -64,11 +64,23 @@ export function listSchoolSectionKeys(input: {
   schoolId: string;
   sectionId?: string;
   classLevel?: number;
+  programCode?: string;
 }) {
   const query = new URLSearchParams({ schoolId: input.schoolId });
   if (input.sectionId) query.set("sectionId", input.sectionId);
   if (input.classLevel != null) query.set("classLevel", String(input.classLevel));
+  if (input.programCode) query.set("programCode", input.programCode);
   return adminApi<SchoolSectionKeyBoard>(`${BASE}/school-section-keys?${query}`);
+}
+
+export type SchoolKeyCounts = {
+  schools: Record<string, number>;
+  programs: Record<string, { keyCount: number; tests: Record<string, number> }>;
+};
+
+export function listSchoolKeyCounts(schoolId?: string) {
+  const query = schoolId ? `?${new URLSearchParams({ schoolId })}` : "";
+  return adminApi<SchoolKeyCounts>(`${BASE}/school-key-counts${query}`);
 }
 
 /** Clone / reopen a school section key from a platform answer key. */
@@ -76,6 +88,7 @@ export function ensureSchoolSectionKey(input: {
   platformKeyId: string;
   schoolId: string;
   sectionId?: string | null;
+  programCode?: string;
 }) {
   return adminApi<AnswerKey>(`${BASE}/school-section-keys`, {
     method: "POST",

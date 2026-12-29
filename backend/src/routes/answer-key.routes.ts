@@ -17,6 +17,7 @@ import {
   listAnswerKeys,
   listPublicAnswerKeys,
   listSchoolAnswerKeys,
+  listSchoolKeyCounts,
   listSchoolSectionKeys,
   listSchoolTests,
   listTeacherAnswerKeys,
@@ -48,6 +49,7 @@ import {
   ensureSchoolSectionKeySchema,
   listAnswerKeysQuerySchema,
   saveAnswerKeyAnswersSchema,
+  schoolKeyCountsQuerySchema,
   schoolSectionKeysQuerySchema,
   schoolTestsQuerySchema,
   setAnswerKeyTestIdSchema,
@@ -87,6 +89,11 @@ answerKeyRouter.post("/parse-pdf", readImportPdf, parseAnswerKeyPdf);
 answerKeyRouter.get("/stats", getAnswerKeyStats);
 answerKeyRouter.get("/test-id/check", validate(checkTestIdQuerySchema, "query"), checkAnswerKeyTestId);
 answerKeyRouter.get("/school-tests", validate(schoolTestsQuerySchema, "query"), listSchoolTests);
+answerKeyRouter.get(
+  "/school-key-counts",
+  validate(schoolKeyCountsQuerySchema, "query"),
+  listSchoolKeyCounts,
+);
 answerKeyRouter.get(
   "/school-section-keys",
   validate(schoolSectionKeysQuerySchema, "query"),

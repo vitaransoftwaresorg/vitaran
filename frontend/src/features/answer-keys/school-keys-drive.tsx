@@ -39,7 +39,16 @@ type SchoolKeysDriveProps = {
   organization?: ClassOrganization | null;
   /** Boards keyed by section id, or `class:{level}` for whole-class. */
   boardsByScope?: Record<string, SchoolKeyBoard>;
+  counts?: {
+    schools: Record<string, number>;
+    programs: Record<string, { keyCount: number; tests: Record<string, number> }>;
+  };
 };
+
+function schoolKeyCountLabel(count: number) {
+  if (count <= 0) return null;
+  return count === 1 ? "1 school key" : `${count} school keys`;
+}
 
 function schoolHref(schoolId: string) {
   return `${SCHOOL_KEYS_PATH}?${new URLSearchParams({ school: schoolId })}`;
@@ -60,12 +69,84 @@ function testHref(schoolId: string, program: string, testNumber: number) {
   })}`;
 }
 
-function offeringLabel(school: SchoolOption, code: string) {
+function schoolType(schools: SchoolOption[], schoolId?: string) {
+  return schools.find((item) => item.id === schoolId)?.type;
+}
+
+function offeringLabel(
+  school: SchoolOption,
+  code: string,
+  organization?: ClassOrganization | null,
+) {
+  const normalized = code.trim().toUpperCase();
+  const fromClass =
+    organization?.sections.find((row) => row.programCode.trim().toUpperCase() === normalized)
+      ?.programName ||
+    organization?.wholeClasses.find((row) => row.programCode.trim().toUpperCase() === normalized)
+      ?.programName;
   return (
     school.programLabels[code] ||
-    school.offerings.find((item) => item.code === code)?.name ||
+    school.programLabels[normalized] ||
+    school.offerings.find((item) => item.code === code || item.code === normalized)?.name ||
+    fromClass ||
     programLabel(code)
   );
+}
+
+/** Programs this school actually runs on its classes and sections. */
+function programsFromOrganization(
+  school: SchoolOption,
+  organization?: ClassOrganization | null,
+) {
+  const byCode = new Map<string, { code: string; name: string; classLevels: Set<number> }>();
+  const add = (code: string | null | undefined, name: string | null | undefined, classLevel: number) => {
+    const normalized = (code || "").trim().toUpperCase();
+    if (!normalized) return;
+    const current = byCode.get(normalized) ?? {
+      code: normalized,
+      name: name?.trim() || offeringLabel(school, normalized, organization),
+      classLevels: new Set<number>(),
+    };
+    if (name?.trim()) current.name = name.trim();
+    current.classLevels.add(classLevel);
+    byCode.set(normalized, current);
+  };
+
+  for (const section of organization?.sections ?? []) {
+    add(section.programCode, section.programName, section.classLevel);
+  }
+  for (const row of organization?.wholeClasses ?? []) {
+    add(row.programCode, row.programName, row.classLevel);
+  }
+
+  if (byCode.size === 0) {
+    const fallback =
+      school.offerings.length > 0
+        ? school.offerings.map((item) => ({
+            code: item.code,
+            name: item.name || offeringLabel(school, item.code, organization),
+            classLevels: item.classLevels,
+          }))
+        : school.programs.map((code) => ({
+            code,
+            name: offeringLabel(school, code, organization),
+            classLevels: [] as number[],
+          }));
+    return fallback.map((item) => ({
+      code: item.code,
+      name: item.name,
+      detail: item.classLevels.length ? `Classes ${item.classLevels.join(", ")}` : "Programs",
+    }));
+  }
+
+  return [...byCode.values()].map((item) => {
+    const classLevels = [...item.classLevels].sort((a, b) => a - b);
+    return {
+      code: item.code,
+      name: item.name,
+      detail: classLevels.length ? `Classes ${classLevels.join(", ")}` : "Programs",
+    };
+  });
 }
 
 export function SchoolKeysDrive({
@@ -75,7 +156,10 @@ export function SchoolKeysDrive({
   testNumber,
   organization,
   boardsByScope = {},
+  counts = { schools: {}, programs: {} },
 }: SchoolKeysDriveProps) {
+  const customized = schoolType(schools, schoolId) === "CUSTOMIZED";
+  const baseKeyName = customized ? "customized key" : "our key";
   const router = useRouter();
   const setCrumbs = useSetDrivePathCrumbs();
   const [creatingId, setCreatingId] = useState<string | null>(null);
@@ -89,7 +173,7 @@ export function SchoolKeysDrive({
   }
   if (schoolId && school && programCode) {
     folderCrumbs.push({
-      label: offeringLabel(school, programCode),
+      label: offeringLabel(school, programCode, organization),
       href: programHref(school.id, programCode),
     });
   }
@@ -122,6 +206,7 @@ export function SchoolKeysDrive({
         platformKeyId,
         schoolId,
         sectionId: targetSectionId,
+        programCode,
       });
       setCreatingId(null);
       if (!result.ok) {
@@ -132,22 +217,10 @@ export function SchoolKeysDrive({
     });
   };
 
-  // School → pick program
+  // School → pick program. Use class/section programs so a section program
+  // still shows when the enrollment list is behind the school profile.
   if (schoolId && school && !programCode) {
-    const programs =
-      school.offerings.length > 0
-        ? school.offerings.map((item) => ({
-            code: item.code,
-            name: item.name || offeringLabel(school, item.code),
-            detail: item.classLevels.length
-              ? `Classes ${item.classLevels.join(", ")}`
-              : "Programs",
-          }))
-        : school.programs.map((code) => ({
-            code,
-            name: offeringLabel(school, code),
-            detail: "Programs",
-          }));
+    const programs = programsFromOrganization(school, organization);
 
     return (
       <DriveBrowser
@@ -161,7 +234,12 @@ export function SchoolKeysDrive({
             name: item.name,
             kind: "folder" as const,
             href: programHref(school.id, item.code),
-            detail: item.detail,
+            detail:
+              schoolKeyCountLabel(
+                counts.programs[item.code]?.keyCount ??
+                  counts.programs[item.code.toUpperCase()]?.keyCount ??
+                  0,
+              ) ?? item.detail,
           }))}
         emptyText="No programs enrolled for this school."
         searchPlaceholder="Search programs"
@@ -175,13 +253,18 @@ export function SchoolKeysDrive({
       <DriveBrowser
         key={`school-keys:${school.id}:program:${programCode}`}
         breadcrumbs={[{ label: "School Keys", href: SCHOOL_KEYS_PATH }, ...folderCrumbs]}
-        items={DRIVE_TESTS.map((number) => ({
-          id: String(number),
-          name: `Test ${number}`,
-          kind: "folder" as const,
-          href: testHref(school.id, programCode, number),
-          detail: "Classes",
-        }))}
+        items={DRIVE_TESTS.map((number) => {
+          const programCounts =
+            counts.programs[programCode] ?? counts.programs[programCode.toUpperCase()];
+          const count = programCounts?.tests[String(number)] ?? 0;
+          return {
+            id: String(number),
+            name: `Test ${number}`,
+            kind: "folder" as const,
+            href: testHref(school.id, programCode, number),
+            detail: schoolKeyCountLabel(count) ?? "Classes",
+          };
+        })}
         emptyText="No tests yet."
         searchPlaceholder="Search tests"
       />
@@ -191,7 +274,7 @@ export function SchoolKeysDrive({
   // School → program → test → class-wise keys (sections listed on the row, not separate keys)
   if (schoolId && school && programCode && testNumber != null && organization) {
     const from = testHref(school.id, programCode, testNumber);
-    const programName = offeringLabel(school, programCode);
+    const programName = offeringLabel(school, programCode, organization);
 
     const sectionsByClass = new Map<number, string[]>();
     for (const section of organization.sections) {
@@ -226,12 +309,14 @@ export function SchoolKeysDrive({
             id: `class:${classLevel}`,
             name: label,
             kind: "empty" as const,
-            detail: "No platform key — add under Answer Keys first",
+            detail: customized
+              ? "No customized key — add under Answer Keys first"
+              : "No platform key — add under Answer Keys first",
             createLabel: "Unavailable",
             creating: false,
             onCreate: () => {
               toast.error(
-                `Add a platform answer key for ${programName} Class ${classLevel} under Answer Keys first.`,
+                `Add a ${baseKeyName} for ${programName} Class ${classLevel} under Answer Keys first.`,
               );
             },
           };
@@ -253,9 +338,9 @@ export function SchoolKeysDrive({
             kind: "empty" as const,
             detail: keyRow.schoolKey
               ? platformMissing
-                ? "School key kept · platform key removed"
+                ? `School key kept · ${baseKeyName} removed`
                 : "Draft school key — save answers to keep"
-              : `Using our key · ${keyRow.platform.testId || "no test ID"}`,
+              : `Using ${baseKeyName} · ${keyRow.platform.testId || "no test ID"}`,
             createLabel: keyRow.schoolKey ? "Continue" : "Add school key",
             creating: creatingId === createKey,
             testId: keyRow.platform.testId || "",
@@ -265,7 +350,11 @@ export function SchoolKeysDrive({
                 return;
               }
               if (platformMissing) {
-                toast.error("Platform key was removed. Re-add it under Answer Keys first.");
+                toast.error(
+                  customized
+                    ? "Customized key was removed. Re-add it under Answer Keys first."
+                    : "Platform key was removed. Re-add it under Answer Keys first.",
+                );
                 return;
               }
               // Whole-class key (not section-wise).
@@ -284,7 +373,7 @@ export function SchoolKeysDrive({
           detail: schoolKey.published
             ? `School key · Published · ${schoolKey.testId || keyRow.platform.testId}`
             : platformMissing
-              ? `School key · Hidden · platform removed · ${schoolKey.testId || ""}`
+              ? `School key · Hidden · ${baseKeyName} removed · ${schoolKey.testId || ""}`
               : `School key · Hidden · ${schoolKey.testId || keyRow.platform.testId}`,
           testId: schoolKey.testId || keyRow.platform.testId || "",
           modified: schoolKey.updatedAt,
@@ -313,7 +402,6 @@ export function SchoolKeysDrive({
     <DriveBrowser
       breadcrumbs={[{ label: "School Keys", href: SCHOOL_KEYS_PATH }]}
       items={schools
-        .filter((item) => item.type === "REGULAR")
         .slice()
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((item) => ({
@@ -321,9 +409,11 @@ export function SchoolKeysDrive({
           name: item.name,
           kind: "folder" as const,
           href: schoolHref(item.id),
-          detail: item.code,
+          detail:
+            schoolKeyCountLabel(counts.schools[item.id] ?? 0) ??
+            `${item.type === "CUSTOMIZED" ? "Customized" : "Regular"} · ${item.code}`,
         }))}
-      emptyText="No regular schools yet."
+      emptyText="No schools yet."
       searchPlaceholder="Search schools"
     />
   );

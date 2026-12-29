@@ -33,7 +33,7 @@ export type TestIdCheck = {
     owner?: string;
     sectionName?: string | null;
     /** School override vs platform key — what OMR will score with. */
-    keyKind?: "school" | "platform";
+    keyKind?: "school" | "platform" | "customized";
   }>;
   /**
    * Admin OMR only: filled school keys for this test ID (regular overrides and customized school keys).

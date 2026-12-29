@@ -541,31 +541,35 @@ function keyHasAnswers(key: ScanKey) {
   return Object.keys(asAnswers(key.answers)).length > 0;
 }
 
-/** Regular School Keys override (not a customized school’s own Answer Keys entry). */
-function isRegularSchoolOverride(key: ScanKey) {
-  return Boolean(key.schoolId) && key.type === SchoolType.REGULAR;
+/** School Keys override — not a customized school's own Answer Keys entry. */
+function isSchoolOverride(key: ScanKey) {
+  return Boolean(key.schoolOverride);
 }
 
 /**
- * OMR key order: school section key → school-wide key → our (platform) key.
- * Blank / draft school keys are skipped so grading falls back to the platform key.
- * Customized school keys are that school’s primary key (Answer Keys) — not a picker override.
+ * OMR key order: school section key → school-wide key → base key.
+ * Base key is the platform key for regular schools, or the customized key for customized schools.
+ * Blank / draft school keys are skipped so grading falls back to the base key.
  */
 function rankKeyForSchool(key: ScanKey, school: ScanSchool, sectionId: string | null | undefined) {
-  const schoolOverride = key.school?.id === school.id;
+  const schoolOverride = isSchoolOverride(key) && key.school?.id === school.id;
   if (schoolOverride && !keyHasAnswers(key)) return 99;
   if (schoolOverride && sectionId && key.sectionId === sectionId) return 0;
   if (schoolOverride && !key.sectionId) return 1;
   if (!key.school && key.type === SchoolType.REGULAR) return 2;
-  if (school.type === SchoolType.CUSTOMIZED && key.type === SchoolType.CUSTOMIZED && key.school?.id === school.id) {
-    return keyHasAnswers(key) ? 1 : 99;
+  if (
+    school.type === SchoolType.CUSTOMIZED &&
+    key.type === SchoolType.CUSTOMIZED &&
+    !key.schoolOverride &&
+    key.school?.id === school.id
+  ) {
+    return keyHasAnswers(key) ? 2 : 99;
   }
   return 99;
 }
 
 /**
- * Admin “platform” pick: platform keys only.
- * School keys are used only when the admin selected that school in the picker.
+ * Admin base-key pick: platform keys, or customized keys. School overrides are chosen separately.
  */
 function keysForForcePlatform(
   keys: ScanKey[],
@@ -573,11 +577,17 @@ function keysForForcePlatform(
   _sectionId?: string | null,
 ) {
   return keys
-    .filter((key) => !key.school && key.type === SchoolType.REGULAR && keyHasAnswers(key))
+    .filter(
+      (key) =>
+        !key.schoolOverride &&
+        keyHasAnswers(key) &&
+        ((!key.school && key.type === SchoolType.REGULAR) ||
+          (key.school && key.type === SchoolType.CUSTOMIZED)),
+    )
     .sort((a, b) => Number(b.published) - Number(a.published));
 }
 
-/** True when this key can grade a sheet for the school (school override or our platform key). */
+/** True when this key can grade a sheet for the school (school override or base key). */
 function keyVisibleTo(key: ScanKey, school: ScanSchool) {
   // Section school keys belong to this school even before a student section is known.
   if (key.schoolId === school.id && keyHasAnswers(key)) return true;
@@ -591,12 +601,12 @@ function displayKeysFor(keys: ScanKey[], school: ScanSchool | null) {
     for (const key of keys) {
       const slot = `${key.programCode}:${key.classLevel}:${key.testNumber}`;
       const existing = bySlot.get(slot);
-      const schoolOwned = key.schoolId === school.id;
+      const schoolOwned = Boolean(key.schoolOverride) && key.schoolId === school.id;
       if (!existing) {
         bySlot.set(slot, key);
         continue;
       }
-      const existingOwned = existing.schoolId === school.id;
+      const existingOwned = Boolean(existing.schoolOverride) && existing.schoolId === school.id;
       if (schoolOwned && !existingOwned) {
         bySlot.set(slot, key);
         continue;
@@ -658,7 +668,7 @@ function contextProgramCodes(context: ScanContext): Set<string> | null {
 
 async function loadSelectedSchoolKey(schoolKeyId: string, testId: string) {
   const schoolKey = await answerKeyRepository.findAnswerKeyById(schoolKeyId);
-  if (!schoolKey?.schoolId || !keyHasAnswers(schoolKey)) {
+  if (!schoolKey?.schoolOverride || !schoolKey.schoolId || !keyHasAnswers(schoolKey)) {
     throw new AppError(404, "Selected school answer key was not found.");
   }
   if (schoolKey.testId?.trim().toUpperCase() !== testId.trim().toUpperCase()) {
@@ -675,8 +685,8 @@ async function loadSelectedAnswerKey(answerKeyId: string, testId: string) {
   if (key.testId?.trim().toUpperCase() !== testId.trim().toUpperCase()) {
     throw new AppError(422, "Selected answer key does not match this test ID.");
   }
-  if (key.schoolId) {
-    throw new AppError(422, "Platform evaluation needs the platform answer key. Select that school key to score with school answers.");
+  if (key.schoolOverride) {
+    throw new AppError(422, "Base-key evaluation needs the platform or customized answer key. Select that school key to score with school answers.");
   }
   return key;
 }
@@ -1467,7 +1477,11 @@ export async function checkTestId(context: ScanContext, testId: string) {
       owner,
       sectionName: section || null,
       /** What OMR will score with: a school override, or the platform key. */
-      keyKind: key.schoolId ? ("school" as const) : ("platform" as const),
+      keyKind: key.schoolOverride
+        ? ("school" as const)
+        : key.type === SchoolType.CUSTOMIZED
+          ? ("customized" as const)
+          : ("platform" as const),
     };
   };
   const displayKeys = displayKeysFor(keys, school);
@@ -1486,7 +1500,10 @@ export async function checkTestId(context: ScanContext, testId: string) {
             }
           >();
           for (const key of keys) {
-            if (key.schoolId || key.type !== SchoolType.REGULAR) continue;
+            if (key.schoolOverride) continue;
+            const regularBase = !key.schoolId && key.type === SchoolType.REGULAR;
+            const customizedBase = Boolean(key.schoolId) && key.type === SchoolType.CUSTOMIZED;
+            if (!regularBase && !customizedBase) continue;
             if (byProgram.has(key.programCode)) continue;
             byProgram.set(key.programCode, {
               id: key.id,
@@ -1505,10 +1522,7 @@ export async function checkTestId(context: ScanContext, testId: string) {
     context.kind === "admin"
       ? keys
           .filter(
-            (key) =>
-              key.school &&
-              keyHasAnswers(key) &&
-              (isRegularSchoolOverride(key) || key.type === SchoolType.CUSTOMIZED),
+            (key) => key.school && keyHasAnswers(key) && isSchoolOverride(key),
           )
           .map((key) => ({
             id: key.id,
