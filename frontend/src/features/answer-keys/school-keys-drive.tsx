@@ -12,7 +12,11 @@ import type { AnswerKey } from "@/types/answer-key";
 import type { ClassOrganization } from "@/types/section";
 import type { SchoolOption } from "@/types/school";
 import { rememberAdminNavLabel } from "@/features/admin/nav-labels";
-import { ensureSchoolSectionKeyAction, setAnswerKeyPublishedAction } from "./actions";
+import {
+  createSchoolSectionKeyAction,
+  ensureSchoolSectionKeyAction,
+  setAnswerKeyPublishedAction,
+} from "./actions";
 import { SCHOOL_KEYS_PATH } from "./constants";
 import { DRIVE_TESTS, writeSchoolKeysFolderTrail } from "./drive-path";
 import { answerKeyPublishMessages } from "./publish-copy";
@@ -217,6 +221,32 @@ export function SchoolKeysDrive({
     });
   };
 
+  /** Create a school key with no platform/customized key to copy from yet. */
+  const createSchoolKeyDirect = (
+    schoolProgramCode: string,
+    classLevel: number,
+    testKeyNumber: number,
+    createKey: string,
+    from: string,
+  ) => {
+    if (!schoolId) return;
+    setCreatingId(createKey);
+    startCreating(async () => {
+      const result = await createSchoolSectionKeyAction({
+        schoolId,
+        programCode: schoolProgramCode,
+        classLevel,
+        testNumber: testKeyNumber,
+      });
+      setCreatingId(null);
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+      router.push(documentAnswersHref(SCHOOL_KEYS_PATH, result.id, from));
+    });
+  };
+
   // School → pick program. Use class/section programs so a section program
   // still shows when the enrollment list is behind the school profile.
   if (schoolId && school && !programCode) {
@@ -309,16 +339,10 @@ export function SchoolKeysDrive({
             id: `class:${classLevel}`,
             name: label,
             kind: "empty" as const,
-            detail: customized
-              ? "No customized key — add under Answer Keys first"
-              : "No platform key — add under Answer Keys first",
-            createLabel: "Unavailable",
-            creating: false,
-            onCreate: () => {
-              toast.error(
-                `Add a ${baseKeyName} for ${programName} Class ${classLevel} under Answer Keys first.`,
-              );
-            },
+            detail: `No ${baseKeyName} yet — add a school key directly`,
+            createLabel: "Add school key",
+            creating: creatingId === createKey,
+            onCreate: () => createSchoolKeyDirect(programCode, classLevel, testNumber, createKey, from),
           };
         }
 

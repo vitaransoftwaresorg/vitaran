@@ -105,6 +105,24 @@ export async function ensureSchoolSectionKeyAction(input: {
   }
 }
 
+/** Create a school key directly — no platform/customized key needed first. */
+export async function createSchoolSectionKeyAction(input: {
+  schoolId: string;
+  sectionId?: string | null;
+  programCode: string;
+  classLevel: number;
+  testNumber: number;
+}): Promise<{ ok: true; id: string } | { ok: false; message: string }> {
+  try {
+    const created = await answerKeyService.createSchoolSectionKey(input);
+    revalidateAnswerKeyViews();
+    return { ok: true, id: created.id };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not create this school key.";
+    return { ok: false, message };
+  }
+}
+
 export async function checkAnswerKeyTestIdAction(
   testId: string,
   exceptId?: string,

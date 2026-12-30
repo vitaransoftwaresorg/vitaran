@@ -1,6 +1,7 @@
 import type { RequestHandler } from "express";
 import type {
   CheckTestIdQuery,
+  CreateSchoolSectionKeyInput,
   EnsureSchoolSectionKeyInput,
   ListAnswerKeysQuery,
   SaveAnswerKeyAnswersInput,
@@ -46,6 +47,15 @@ export const ensureSchoolSectionKey: RequestHandler = async (req, res) => {
   sendSuccess(
     res,
     await answerKeyService.ensureSchoolSectionKey(req.body as EnsureSchoolSectionKeyInput),
+    201,
+  );
+};
+
+/** Create a school key directly — no platform/customized key needed first. */
+export const createSchoolSectionKey: RequestHandler = async (req, res) => {
+  sendSuccess(
+    res,
+    await answerKeyService.createSchoolSectionKey(req.body as CreateSchoolSectionKeyInput),
     201,
   );
 };

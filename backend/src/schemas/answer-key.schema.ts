@@ -58,6 +58,15 @@ export const ensureSchoolSectionKeySchema = z.object({
   programCode: z.string().trim().min(1).max(64).optional(),
 });
 
+/** Create a school key with no platform/customized key to copy from yet. */
+export const createSchoolSectionKeySchema = z.object({
+  schoolId: z.uuid(),
+  sectionId: z.uuid().optional().nullable(),
+  programCode,
+  classLevel: z.coerce.number().int().min(1).max(12),
+  testNumber: z.coerce.number().int().min(1).max(18),
+});
+
 export const answerKeyIdParamsSchema = z.object({
   id: z.uuid(),
 });
@@ -120,6 +129,7 @@ export type UpdateAnswerKeyQuery = z.infer<typeof updateAnswerKeyQuerySchema>;
 export type SchoolSectionKeysQuery = z.infer<typeof schoolSectionKeysQuerySchema>;
 export type SchoolKeyCountsQuery = z.infer<typeof schoolKeyCountsQuerySchema>;
 export type EnsureSchoolSectionKeyInput = z.infer<typeof ensureSchoolSectionKeySchema>;
+export type CreateSchoolSectionKeyInput = z.infer<typeof createSchoolSectionKeySchema>;
 export type ListAnswerKeysQuery = z.infer<typeof listAnswerKeysQuerySchema>;
 export type SchoolTestsQuery = z.infer<typeof schoolTestsQuerySchema>;
 export type SaveAnswerKeyAnswersInput = z.infer<typeof saveAnswerKeyAnswersSchema>;
