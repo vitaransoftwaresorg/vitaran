@@ -15,11 +15,14 @@ import {
   TYPE_LABELS,
 } from "@/features/schools/constants";
 import type { AnswerKey } from "@/types/answer-key";
+import type { ClassOrganization } from "@/types/section";
+import type { SchoolOption } from "@/types/school";
 import { answerKeyPublishKind, answerKeyPublishMessages } from "./publish-copy";
 import type { DeleteResult } from "@/types/document";
 import type { LearningProgram } from "@/types/program";
 import { formatDateTime } from "@/utils/format";
 import { createAnswerKeyAction, deleteAnswerKeyAction } from "./actions";
+import { programsFromOrganization } from "./school-keys-drive";
 import { enteredTestId } from "./test-id";
 import { ANSWER_KEY_NOUN, ANSWER_KEYS_PATH } from "./constants";
 import {
@@ -27,7 +30,6 @@ import {
   answerKeysFolderHref,
   writeAnswerKeysFolderTrail,
   type DrivePath,
-  type DriveSchool,
 } from "./drive-path";
 import { answerKeyPdfHref, printPdf } from "./print-pdf";
 
@@ -36,15 +38,23 @@ export type { DrivePath, DriveSchool } from "./drive-path";
 type AnswerKeysDriveProps = {
   items: AnswerKey[];
   programs: LearningProgram[];
-  schools: DriveSchool[];
+  schools: SchoolOption[];
   path: DrivePath;
+  /** Selected customized school's live roster — drives the program list below it. */
+  organization?: ClassOrganization | null;
   publishAction: (id: string, published: boolean) => Promise<DeleteResult>;
 };
 
 function scopedItems(items: AnswerKey[], path: DrivePath) {
   return items.filter((item) => {
     // Customized Answer Keys only. School keys stay on the School Keys drive.
-    if (path.schoolId) return item.school?.id === path.schoolId && !item.schoolOverride;
+    if (path.schoolId) {
+      if (item.school?.id !== path.schoolId || item.schoolOverride) return false;
+      // A customized school can run several catalog programs across its classes —
+      // once one is chosen, siblings on other programs must stay out of this scope.
+      if (path.program) return item.program === path.program;
+      return true;
+    }
     // Platform Answer Keys only — school keys (same test ID) live under School Keys.
     if (path.program) {
       return item.type === "REGULAR" && !item.school && !item.schoolOverride && item.program === path.program;
@@ -74,6 +84,7 @@ export function AnswerKeysDrive({
   programs,
   schools,
   path,
+  organization,
   publishAction,
 }: AnswerKeysDriveProps) {
   const router = useRouter();
@@ -106,12 +117,26 @@ export function AnswerKeysDrive({
     programs.find((program) => program.type === "CUSTOMIZED")?.code ??
     programs[0]?.code;
 
+  // Matches the names shown in the school's own program list (built from its live
+  // roster) — falling back to the catalog label only when a school has no roster yet.
+  const schoolProgramName = (code: string) =>
+    (schoolForFolder ? programsFromOrganization(schoolForFolder, organization) : []).find(
+      (item) => item.code === code.trim().toUpperCase(),
+    )?.name ?? programName(code);
+
   const breadcrumbs: DriveCrumb[] = [{ label: "Answer keys", href: ANSWER_KEYS_PATH }];
   if (schoolId && (schoolForFolder?.type === "CUSTOMIZED" || customProgram)) {
     breadcrumbs.push({
       label: currentSchool?.name ?? "School",
-      href: link({ program: path.program ?? customCode, schoolId }),
+      // No program on this crumb — back to the school's own program list.
+      href: link({ schoolId }),
     });
+    if (path.program) {
+      breadcrumbs.push({
+        label: schoolProgramName(path.program),
+        href: link({ program: path.program, schoolId }),
+      });
+    }
   } else if (path.program) {
     breadcrumbs.push({
       label: programName(path.program),
@@ -137,13 +162,16 @@ export function AnswerKeysDrive({
 
   const atRoot = !path.program && !path.schoolId;
   const inCustomSchools = Boolean(customProgram && path.program && !schoolId);
-  const inTests = !atRoot && !inCustomSchools && path.testNumber === undefined;
+  // Customized school picked but no program yet — show the programs this school
+  // actually runs (one school can offer several catalog programs across its classes).
+  const choosingProgram = Boolean(path.schoolId) && !path.program;
+  const inTests = !atRoot && !inCustomSchools && !choosingProgram && path.testNumber === undefined;
   const inTest = path.testNumber !== undefined && !inCustomSchools;
 
   const addKey = (classLevel: number) => {
     if (path.testNumber === undefined) return;
     const programForClass = schoolId
-      ? programCodeForSchoolClass(schoolForFolder, classLevel, curriculumProgram)
+      ? (path.program ?? programCodeForSchoolClass(schoolForFolder, classLevel, curriculumProgram))
       : curriculumProgram;
     if (!programForClass) return;
     setCreatingClass(classLevel);
@@ -191,12 +219,23 @@ export function AnswerKeysDrive({
           id: `school:${school.id}`,
           name: school.name,
           kind: "folder" as const,
-          href: link({
-            schoolId: school.id,
-            // Prefer a customized catalog code; otherwise first enrolled regular program.
-            program: customizedProgramCode(school, programs) ?? school.programs?.[0],
-          }),
+          // No program picked yet — land on this school's own program list.
+          href: link({ schoolId: school.id }),
           detail: TYPE_LABELS.CUSTOMIZED,
+        })),
+    );
+  } else if (choosingProgram && schoolForFolder) {
+    const schoolPrograms = programsFromOrganization(schoolForFolder, organization);
+    driveItems.push(
+      ...schoolPrograms
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((item) => ({
+          id: item.code,
+          name: item.name,
+          kind: "folder" as const,
+          href: link({ schoolId, program: item.code }),
+          detail: item.detail,
         })),
     );
   } else if (inCustomSchools) {
@@ -313,9 +352,11 @@ export function AnswerKeysDrive({
 
   const emptyText = inCustomSchools
     ? "No schools in this program"
-    : inTest
-      ? "No classes in this test"
-      : "No programs yet";
+    : choosingProgram
+      ? "No programs enrolled for this school"
+      : inTest
+        ? "No classes in this test"
+        : "No programs yet";
 
   const searchItems: DriveItem[] = items.flatMap((file) => {
     // Hide unsaved drafts from search — they are not real keys yet.
@@ -323,7 +364,9 @@ export function AnswerKeysDrive({
     const testId = enteredTestId(file.testId);
     if (!testId) return [];
     const folder = link({
-      program: file.type === "REGULAR" ? file.program : path.program,
+      // A customized school can run several programs — route back to this file's
+      // own program, not whichever one happens to be open right now.
+      program: file.type === "REGULAR" ? file.program : (file.program ?? path.program),
       schoolId: file.school?.id ?? schoolId,
       testNumber: file.testNumber,
     });

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { ADMIN_BASE_PATH, SCHOOL_BASE_PATH } from "@/constants/auth";
+import { subjectsForClassLevel } from "@/features/schools/constants";
 import { ApiError } from "@/services/api-client";
 import * as programService from "@/services/programs";
 import * as schoolService from "@/services/schools";
@@ -102,10 +103,14 @@ export async function updateAdminClassSubjectsAction(
         ? input.fromProgramId
         : undefined;
 
+    // The catalog (school.schoolPrograms) can lag the live roster. Always read the
+    // roster here so every class currently in use keeps its catalog slot — editing
+    // one class must never wipe out another class's program membership below.
+    const organization = await sectionService.listAdminSchoolSections(schoolId);
+
     // Program is per section — keep the old program×class offering while siblings still use it.
     let dropFromProgram = Boolean(fromProgramId);
     if (fromProgramId) {
-      const organization = await sectionService.listAdminSchoolSections(schoolId);
       const siblingsRemain =
         organization.sections.some(
           (row) =>
@@ -124,38 +129,67 @@ export async function updateAdminClassSubjectsAction(
 
     const targetProgram = school.schoolPrograms.find((row) => row.programId === input.programId);
     const targetIsCustom = (targetProgram?.type ?? "REGULAR") === "CUSTOMIZED";
+    const customizedProgramIds = new Set(
+      school.schoolPrograms
+        .filter((program) => (program.type ?? "REGULAR") === "CUSTOMIZED")
+        .map((program) => program.programId),
+    );
 
-    // Customized and regular both enrol in catalog programs only — never create customProgram.
-    const programs: SchoolInput["programs"] = school.schoolPrograms
-      .filter((program) => (program.type ?? "REGULAR") !== "CUSTOMIZED")
-      .map((program) => {
-        const byClass = new Map(
-          program.classes.map((row) => [row.classLevel, row.subjects] as const),
-        );
-        if (dropFromProgram && fromProgramId && program.programId === fromProgramId) {
-          byClass.delete(input.classLevel);
-        }
-        if (program.programId === input.programId && !targetIsCustom) {
-          byClass.set(input.classLevel, subjects);
-        }
-        return {
-          programId: program.programId,
-          classes: [...byClass.entries()]
-            .map(([classLevel, nextSubjects]) => ({
-              classLevel,
-              subjects: nextSubjects,
-            }))
-            .sort((a, b) => a.classLevel - b.classLevel),
-        };
-      })
-      .filter((row) => row.classes.length > 0);
-
-    if (!targetIsCustom && !programs.some((row) => row.programId === input.programId)) {
-      programs.push({
-        programId: input.programId,
-        classes: [{ classLevel: input.classLevel, subjects }],
-      });
+    // Seed every program×class slot from the existing catalog first.
+    const byProgram = new Map<string, Map<number, Subject[]>>();
+    for (const program of school.schoolPrograms) {
+      if (customizedProgramIds.has(program.programId)) continue;
+      byProgram.set(
+        program.programId,
+        new Map(program.classes.map((row) => [row.classLevel, row.subjects] as const)),
+      );
     }
+
+    // Then fill in any slot the live roster uses but the catalog is missing —
+    // this is what keeps other classes' programs from disappearing on save.
+    const fallbackSubjects = (classLevel: number) => subjectsForClassLevel(classLevel) as Subject[];
+    function ensureSlot(programId: string, classLevel: number, rowSubjects: Subject[] | undefined) {
+      if (customizedProgramIds.has(programId)) return;
+      let byClass = byProgram.get(programId);
+      if (!byClass) {
+        byClass = new Map<number, Subject[]>();
+        byProgram.set(programId, byClass);
+      }
+      if (byClass.has(classLevel)) return;
+      const rowCatalog = rowSubjects?.length ? rowSubjects : undefined;
+      byClass.set(classLevel, rowCatalog ?? fallbackSubjects(classLevel));
+    }
+    for (const row of organization.sections) {
+      ensureSlot(row.programId, row.classLevel, row.subjects as Subject[] | undefined);
+    }
+    for (const row of organization.wholeClasses) {
+      ensureSlot(row.programId, row.classLevel, undefined);
+    }
+
+    // Apply this edit on top of the now-complete snapshot.
+    if (dropFromProgram && fromProgramId) {
+      byProgram.get(fromProgramId)?.delete(input.classLevel);
+    }
+    if (!targetIsCustom) {
+      let byClass = byProgram.get(input.programId);
+      if (!byClass) {
+        byClass = new Map<number, Subject[]>();
+        byProgram.set(input.programId, byClass);
+      }
+      byClass.set(input.classLevel, subjects);
+    }
+
+    const programs: SchoolInput["programs"] = [...byProgram.entries()]
+      .map(([programId, byClass]) => ({
+        programId,
+        classes: [...byClass.entries()]
+          .map(([classLevel, nextSubjects]) => ({
+            classLevel,
+            subjects: nextSubjects,
+          }))
+          .sort((a, b) => a.classLevel - b.classLevel),
+      }))
+      .filter((row) => row.classes.length > 0);
 
     await schoolService.updateSchool(schoolId, { programs } as SchoolInput);
 

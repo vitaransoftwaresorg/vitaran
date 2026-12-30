@@ -212,6 +212,18 @@ export function classLevelsForOwner(
   // School folders (customized): every enrolled class across offerings — never a single
   // catalog band like Primary 1–5 when the school runs 4–9.
   if (school) {
+    // A specific program was chosen under this school — only that program's classes,
+    // never the whole school's roster (other programs keep their own class list).
+    if (path.program) {
+      const normalized = path.program.trim().toUpperCase();
+      const forProgram = school.offerings?.find(
+        (row) => (row.code ?? "").trim().toUpperCase() === normalized,
+      );
+      if (forProgram) {
+        return uniqueClassLevels(forProgram.classLevels, extra);
+      }
+    }
+
     const enrolled = school.offerings?.flatMap((row) => row.classLevels) ?? [];
     if (enrolled.length > 0) {
       return uniqueClassLevels(enrolled, extra);

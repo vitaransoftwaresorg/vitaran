@@ -159,6 +159,26 @@ export const studentListSelect = {
   section: { select: { id: true, name: true } },
 } satisfies Prisma.StudentSelect;
 
+/** Students stay with their section when only that section changes program. */
+export function moveSectionStudentsToProgram(sectionId: string, programId: string) {
+  return prisma.student.updateMany({
+    where: { sectionId },
+    data: { programId },
+  });
+}
+
+/** Whole-class students follow that class row only. */
+export function moveWholeClassStudentsToProgram(
+  schoolId: string,
+  classLevel: number,
+  programId: string,
+) {
+  return prisma.student.updateMany({
+    where: { schoolId, classLevel, sectionId: null },
+    data: { programId },
+  });
+}
+
 /** When a whole class is converted to a named section, attach existing students. */
 export function assignWholeClassStudentsToSection(
   schoolId: string,

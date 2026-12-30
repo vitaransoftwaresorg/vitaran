@@ -9,12 +9,18 @@ export function enteredTestId(testId: string | null | undefined) {
 export const TEST_ID_PATTERN = /^\d{6,8}$/;
 export const TEST_ID_MESSAGE = "Test ID must be 6 to 8 digits";
 
+/** Customized test IDs are always 8 digits — class is always written as 2 digits. */
+const CUSTOMIZED_LENGTH = 8;
+
 /**
  * Regular keys: class · year(2) · program(1) · test(2) — 626306, class 10: 1026306.
- * Customized keys: class · year(2) · test(2) · program(2, 01–99) — 6260601, class 10: 10260601.
+ * Customized keys: class (2) · year (2) · school (2, 01–99) · test no (2) — 06260105.
+ * Class is always 2 digits for customized keys, so the length never depends on
+ * whether the class is 6–9 or 10 — always 8 digits.
  */
 export function testIdLengthFor(type: string | null | undefined, classLevel: number) {
-  return String(classLevel).length + (type === "CUSTOMIZED" ? 6 : 5);
+  if (type === "CUSTOMIZED") return CUSTOMIZED_LENGTH;
+  return String(classLevel).length + 5;
 }
 
 /** Returns an error message, or null when the test ID fits the key type and class. */
@@ -27,9 +33,11 @@ export function testIdRuleError(
   const customized = type === "CUSTOMIZED";
   if (!/^\d+$/.test(testId) || testId.length !== length) {
     return customized
-      ? `Customized school test IDs for class ${classLevel} are ${length} digits: class, year, test no, program (01–99)`
+      ? `Customized school test IDs are ${length} digits: class (2), year (2), school (01–99), test no (2)`
       : `Test IDs for class ${classLevel} are ${length} digits`;
   }
-  if (customized && testId.slice(-2) === "00") return "Program digits (last two) must be 01–99";
+  if (customized && testId.slice(4, 6) === "00") {
+    return "School digits (digits 5–6) must be 01–99";
+  }
   return null;
 }

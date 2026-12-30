@@ -397,6 +397,9 @@ export async function updateSection(schoolId: string, id: string, input: UpdateS
     ...(subjects?.length ? { subjects } : {}),
     ...(classTeacherId !== undefined ? { classTeacherId } : {}),
   });
+  if (programChanged) {
+    await studentRepository.moveSectionStudentsToProgram(id, nextProgramId);
+  }
   if (subjects?.length || programChanged) {
     await syncOfferingSubjects(schoolId, nextProgramId, nextClassLevel);
     if (programChanged) {
@@ -435,6 +438,13 @@ export async function updateSchoolClass(
     studentCount: input.studentCount,
     examPattern: input.examPattern,
   });
+  if (input.programId && input.programId !== existing.programId) {
+    await studentRepository.moveWholeClassStudentsToProgram(
+      schoolId,
+      existing.classLevel,
+      input.programId,
+    );
+  }
   notifyContentChanged({ kind: KIND, schoolId });
   return toWholeClassDto(row);
 }
