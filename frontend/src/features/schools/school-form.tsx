@@ -485,25 +485,9 @@ function SchoolFormWizard({
           };
         }
       }
-      const covering = panelSchoolPrograms
-        .filter(
-          (program) =>
-            program.classes.some((cls) => cls.classLevel === row.classLevel) ||
-            (row.classLevel >= program.classFrom && row.classLevel <= program.classTo),
-        )
-        .sort(
-          (a, b) =>
-            a.classTo - a.classFrom - (b.classTo - b.classFrom) ||
-            a.programName.localeCompare(b.programName),
-        );
-      const pick = covering[0];
-      if (!pick) return row;
-      return {
-        ...row,
-        programId: pick.programId,
-        programCode: pick.programCode,
-        programName: pick.programName,
-      };
+      // Keep the saved program. A missing catalog match must not rewrite this
+      // class or section onto another program.
+      return row;
     }
     return {
       wholeClasses: org.wholeClasses.map(remapRow),

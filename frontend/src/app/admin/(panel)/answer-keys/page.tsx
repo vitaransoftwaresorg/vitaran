@@ -4,6 +4,7 @@ import { AnswerKeysDrive, type DrivePath } from "@/features/answer-keys/answer-k
 import { parseListFilters } from "@/features/documents/list-filters";
 import { listRecentAnswerKeys } from "@/services/answer-keys";
 import { listAdminPrograms } from "@/services/programs";
+import { listAdminSchoolSections } from "@/services/sections";
 import { listSchoolOptions } from "@/services/schools";
 
 export const metadata: Metadata = { title: "Answer Keys" };
@@ -20,6 +21,12 @@ export default async function AdminAnswerKeysPage({ searchParams }: PageProps<"/
     program: filters.schoolId ? undefined : filters.program,
   });
 
+  // Customized schools can run several catalog programs across their classes —
+  // fetch the live roster so the program list matches School Keys, not a guess.
+  const organization = filters.schoolId
+    ? await listAdminSchoolSections(filters.schoolId).catch(() => null)
+    : null;
+
   const path: DrivePath = {
     program: filters.program,
     schoolId: filters.schoolId,
@@ -32,6 +39,7 @@ export default async function AdminAnswerKeysPage({ searchParams }: PageProps<"/
       programs={programs}
       schools={schools}
       path={path}
+      organization={organization}
       publishAction={setAnswerKeyPublishedAction}
     />
   );

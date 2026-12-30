@@ -94,7 +94,7 @@ function offeringLabel(
 }
 
 /** Programs this school actually runs on its classes and sections. */
-function programsFromOrganization(
+export function programsFromOrganization(
   school: SchoolOption,
   organization?: ClassOrganization | null,
 ) {

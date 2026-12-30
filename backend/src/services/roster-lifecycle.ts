@@ -72,16 +72,17 @@ export function buildProgramRemap(
         continue;
       }
 
-      const fromAdded = added.filter((row) => row.classLevels.includes(classLevel));
-      if (fromAdded.length === 1) {
-        programIdBySlot.set(key, fromAdded[0]!.programId);
+      // A class edit can add one program for one class. That must not pull
+      // another program's sections onto it. Remap only when this program
+      // itself was replaced and exactly one new program covers the class.
+      if (nextIds.has(prev.programId)) {
+        programIdBySlot.set(key, prev.programId);
         continue;
       }
 
-      // Last resort: exactly one remaining offering covers this class.
-      const any = next.filter((row) => row.classLevels.includes(classLevel));
-      if (any.length === 1) {
-        programIdBySlot.set(key, any[0]!.programId);
+      const fromAdded = added.filter((row) => row.classLevels.includes(classLevel));
+      if (fromAdded.length === 1) {
+        programIdBySlot.set(key, fromAdded[0]!.programId);
       }
     }
   }
@@ -112,16 +113,12 @@ function resolveTargetProgramId(
   remap: ProgramRemap,
   programId: string,
   classLevel: number,
-  next: OfferingSnapshot[],
 ) {
   const mapped = remap.programIdBySlot.get(slotKey(programId, classLevel));
   if (mapped) return mapped;
-  if (next.some((row) => row.programId === programId && row.classLevels.includes(classLevel))) {
-    return programId;
-  }
-  // Orphaned roster row (program no longer offered): unique new offering for this class.
-  const candidates = next.filter((row) => row.classLevels.includes(classLevel));
-  return candidates.length === 1 ? candidates[0]!.programId : null;
+  // Keep the section, class, and student on their own program. One remaining
+  // offering for the class is not a reason to move a different program's rows.
+  return programId;
 }
 
 /**
@@ -150,7 +147,7 @@ export async function realignSchoolRosterToOfferings(
       select: { id: true, programId: true, classLevel: true },
     });
     for (const row of sections) {
-      const target = resolveTargetProgramId(remap, row.programId, row.classLevel, next);
+      const target = resolveTargetProgramId(remap, row.programId, row.classLevel);
       if (!target || target === row.programId) continue;
       await tx.schoolSection.update({
         where: { id: row.id },
@@ -164,7 +161,7 @@ export async function realignSchoolRosterToOfferings(
       select: { id: true, programId: true, classLevel: true },
     });
     for (const row of wholes) {
-      const target = resolveTargetProgramId(remap, row.programId, row.classLevel, next);
+      const target = resolveTargetProgramId(remap, row.programId, row.classLevel);
       if (!target || target === row.programId) continue;
       await tx.schoolClass.update({
         where: { id: row.id },
@@ -178,7 +175,7 @@ export async function realignSchoolRosterToOfferings(
       select: { id: true, programId: true, classLevel: true },
     });
     for (const row of students) {
-      const target = resolveTargetProgramId(remap, row.programId, row.classLevel, next);
+      const target = resolveTargetProgramId(remap, row.programId, row.classLevel);
       if (!target || target === row.programId) continue;
       await tx.student.update({
         where: { id: row.id },
@@ -192,7 +189,7 @@ export async function realignSchoolRosterToOfferings(
       select: { id: true, programId: true, classLevel: true, teacherId: true },
     });
     for (const row of classTeachers) {
-      const target = resolveTargetProgramId(remap, row.programId, row.classLevel, next);
+      const target = resolveTargetProgramId(remap, row.programId, row.classLevel);
       if (!target || target === row.programId) continue;
       const clash = await tx.classTeacher.findFirst({
         where: { schoolId, programId: target, classLevel: row.classLevel },
@@ -214,7 +211,7 @@ export async function realignSchoolRosterToOfferings(
       select: { id: true, teacherId: true, programId: true, classLevel: true, subject: true },
     });
     for (const row of assignments) {
-      const target = resolveTargetProgramId(remap, row.programId, row.classLevel, next);
+      const target = resolveTargetProgramId(remap, row.programId, row.classLevel);
       if (!target || target === row.programId) continue;
       const clash = await tx.teacherAssignment.findFirst({
         where: {

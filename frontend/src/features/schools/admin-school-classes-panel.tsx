@@ -211,22 +211,13 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
     return map;
   }, [classTeacherSlots]);
 
-  /** When type flips to Customized, map leftover Regular roster rows onto the school program. */
-  function resolveProgram(programId: string, classLevel: number) {
-    const exact = schoolPrograms.find((row) => row.programId === programId);
-    if (exact) return exact;
-    const covering = schoolPrograms.filter(
-      (row) =>
-        row.classes.some((cls) => cls.classLevel === classLevel) ||
-        (classLevel >= row.classFrom && classLevel <= row.classTo),
-    );
-    if (covering.length === 1) return covering[0];
-    if (schoolPrograms.length === 1) return schoolPrograms[0];
-    return undefined;
+  /** Each class and section keeps its own program. */
+  function resolveProgram(programId: string) {
+    return schoolPrograms.find((row) => row.programId === programId);
   }
 
   function accessSubjects(programId: string, classLevel: number, fallback: Subject[] = []): Subject[] {
-    const program = resolveProgram(programId, classLevel);
+    const program = resolveProgram(programId);
     const fromOffering =
       program?.classes.find((row) => row.classLevel === classLevel)?.subjects ?? [];
     return fromOffering.length > 0 ? fromOffering : fallback;
@@ -238,7 +229,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
    */
   function allSubjectsFor(programId: string, classLevel: number): Subject[] {
     const program =
-      resolveProgram(programId, classLevel) ??
+      resolveProgram(programId) ??
       schoolPrograms.find((row) => row.programId === programId);
     const catalog = (program?.catalogSubjects ?? []) as Subject[];
     const band = subjectsForClassLevel(classLevel) as Subject[];
@@ -264,7 +255,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
       ...organization.wholeClasses
         .filter((row) => !levelsWithSections.has(row.classLevel))
         .map((row) => {
-          const program = resolveProgram(row.programId, row.classLevel);
+          const program = resolveProgram(row.programId);
           const programId = program?.programId ?? row.programId;
           const ct =
             classCtByKey.get(`${programId}:${row.classLevel}`) ??
@@ -286,7 +277,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
       ...organization.sections
         .filter((section) => !draftDeletes.includes(section.id))
         .map((section) => {
-          const program = resolveProgram(section.programId, section.classLevel);
+          const program = resolveProgram(section.programId);
           const programId = program?.programId ?? section.programId;
           return {
             key: `s-${section.id}`,
@@ -305,7 +296,7 @@ export const AdminSchoolClassesPanel = memo(function AdminSchoolClassesPanel({
           };
         }),
       ...draftCreates.map((row) => {
-        const program = resolveProgram(row.programId, row.classLevel);
+        const program = resolveProgram(row.programId);
         const programId = program?.programId ?? row.programId;
         return {
           key: row.draftId,
