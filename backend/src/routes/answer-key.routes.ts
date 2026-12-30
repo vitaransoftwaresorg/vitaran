@@ -2,6 +2,7 @@ import { Router } from "express";
 import multer from "multer";
 import {
   checkAnswerKeyTestId,
+  createSchoolSectionKey,
   deleteAnswerKey,
   ensureSchoolSectionKey,
   getAdminAnswerKeyPdf,
@@ -46,6 +47,7 @@ import { validate } from "../middleware/validate.js";
 import {
   answerKeyIdParamsSchema,
   checkTestIdQuerySchema,
+  createSchoolSectionKeySchema,
   ensureSchoolSectionKeySchema,
   listAnswerKeysQuerySchema,
   saveAnswerKeyAnswersSchema,
@@ -103,6 +105,11 @@ answerKeyRouter.post(
   "/school-section-keys",
   validate(ensureSchoolSectionKeySchema),
   ensureSchoolSectionKey,
+);
+answerKeyRouter.post(
+  "/school-section-keys/direct",
+  validate(createSchoolSectionKeySchema),
+  createSchoolSectionKey,
 );
 answerKeyRouter.get(
   "/objections",

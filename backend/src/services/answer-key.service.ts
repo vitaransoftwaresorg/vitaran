@@ -858,12 +858,10 @@ export async function listSchoolSectionKeyBoard(input: {
       }),
   );
 
-  // Keep school overrides after their base key is deleted (soft link via testId only).
-  const orphans = schoolKeys.filter(
-    (key) =>
-      !matchedSchoolIds.has(key.id) &&
-      (Object.keys(asAnswers(key.answers)).length > 0 || enteredTestId(key.testId)),
-  );
+  // Keep school overrides that have no matching platform key — either because the base key
+  // was deleted after this override was cloned from it (soft link via testId only), or because
+  // this override was created directly with no platform/customized key to copy from at all.
+  const orphans = schoolKeys.filter((key) => !matchedSchoolIds.has(key.id));
   for (const orphan of orphans) {
     const dto = await answerKeyDto(orphan);
     // Slot metadata for the board; the real editable key is schoolKey.
@@ -985,9 +983,8 @@ export async function ensureSchoolSectionKey(input: {
     // Older creates copied platform answers — strip unedited clones so the editor starts blank.
     const schoolAnswers = asAnswers(existing.answers);
     const platformAnswers = asAnswers(platform.answers);
-    const stillClone =
-      Object.keys(schoolAnswers).length > 0 &&
-      JSON.stringify(schoolAnswers) === JSON.stringify(platformAnswers);
+    const hasAnswers = Object.keys(schoolAnswers).length > 0;
+    const stillClone = hasAnswers && JSON.stringify(schoolAnswers) === JSON.stringify(platformAnswers);
     if (stillClone) {
       const cleared = await answerKeyRepository.updateAnswerKey(existing.id, {
         answers: {} as Prisma.InputJsonValue,
@@ -996,8 +993,18 @@ export async function ensureSchoolSectionKey(input: {
         printedExplanations: {} as Prisma.InputJsonValue,
         fileName: "School key",
         fileSize: 0,
+        testId: platform.testId,
       });
       return answerKeyDto(cleared);
+    }
+    // An untouched draft (no answers yet) was never customized — keep its test ID
+    // synced to the platform key's current test ID in case that was edited after
+    // this draft was first created (otherwise the list and the editor disagree).
+    if (!hasAnswers && existing.testId !== platform.testId) {
+      const synced = await answerKeyRepository.updateAnswerKey(existing.id, {
+        testId: platform.testId,
+      });
+      return answerKeyDto(await promoteEmptyDraftCorrectMarks(synced));
     }
     return answerKeyDto(await promoteEmptyDraftCorrectMarks(existing));
   }
@@ -1023,6 +1030,73 @@ export async function ensureSchoolSectionKey(input: {
     keyTypeRanges: (platform.keyTypeRanges ?? []) as Prisma.InputJsonValue,
     correctMarks: platform.correctMarks,
     wrongMarks: platform.wrongMarks,
+    published: false,
+  });
+  notifyContentChanged({ kind: KIND, schoolId: school.id, adminOnly: true });
+  return answerKeyDto(await promoteEmptyDraftCorrectMarks(created));
+}
+
+/**
+ * Create a blank school/section key with no platform (or customized) key to copy from.
+ * Used when a school wants its own key before one exists under Answer Keys — the admin
+ * assigns the test ID and answers directly in the editor, same as a fresh platform key.
+ */
+export async function createSchoolSectionKey(input: {
+  schoolId: string;
+  sectionId?: string | null;
+  programCode: string;
+  classLevel: number;
+  testNumber: number;
+}) {
+  const school = await schoolRepository.findSchoolById(input.schoolId);
+  if (!school) throw new AppError(404, "School not found");
+
+  const programCode = input.programCode.trim().toUpperCase();
+  await assertProgramClass(
+    school.type,
+    programCode,
+    input.classLevel,
+    school.type === SchoolType.CUSTOMIZED ? school.id : null,
+  );
+
+  const sectionId: string | null = input.sectionId ?? null;
+  if (sectionId) {
+    const section = await sectionRepository.findSectionById(sectionId);
+    if (!section || section.schoolId !== school.id) {
+      throw new AppError(404, "Section not found");
+    }
+    if (section.classLevel !== input.classLevel) {
+      throw new AppError(
+        400,
+        `This section is Class ${section.classLevel}, but you picked Class ${input.classLevel}`,
+      );
+    }
+    if (section.program.code !== programCode) {
+      throw new AppError(400, "This section belongs to a different program");
+    }
+  }
+
+  const existing = await answerKeyRepository.findSchoolSectionAnswerKeySlot({
+    schoolId: school.id,
+    sectionId,
+    programCode,
+    testNumber: input.testNumber,
+    classLevel: input.classLevel,
+  });
+  if (existing) return answerKeyDto(await promoteEmptyDraftCorrectMarks(existing));
+
+  const created = await answerKeyRepository.createAnswerKey({
+    type: school.type,
+    schoolId: school.id,
+    schoolOverride: true,
+    sectionId,
+    testNumber: input.testNumber,
+    classLevel: input.classLevel,
+    programCode,
+    fileName: "School key",
+    fileSize: 0,
+    data: Buffer.alloc(0),
+    ...(await blankKeyFields(programCode, input.classLevel)),
     published: false,
   });
   notifyContentChanged({ kind: KIND, schoolId: school.id, adminOnly: true });

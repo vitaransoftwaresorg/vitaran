@@ -96,6 +96,20 @@ export function ensureSchoolSectionKey(input: {
   });
 }
 
+/** Create a school key directly — no platform/customized key needed first. */
+export function createSchoolSectionKey(input: {
+  schoolId: string;
+  sectionId?: string | null;
+  programCode: string;
+  classLevel: number;
+  testNumber: number;
+}) {
+  return adminApi<AnswerKey>(`${BASE}/school-section-keys/direct`, {
+    method: "POST",
+    body: input,
+  });
+}
+
 export function getAnswerKeyStats() {
   return adminApi<ContentStats>(`${BASE}/stats`);
 }
