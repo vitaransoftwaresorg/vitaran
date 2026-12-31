@@ -47,6 +47,7 @@ import {
   teacherStudentRouter,
 } from "./student.routes.js";
 import { adminOmScanRouter, schoolOmScanRouter, teacherOmScanRouter } from "../scan/routes.js";
+import { adminScansInboxRouter } from "./scans-inbox.routes.js";
 import { schoolTeacherRouter, teacherRouter } from "./teacher.routes.js";
 import { adminOperatorRouter } from "./admin-operator.routes.js";
 import { adminSettingsRouter, publicSettingsRouter } from "./settings.routes.js";
@@ -95,3 +96,4 @@ apiRouter.use("/teacher/students", blockIfMaintenance, teacherStudentRouter);
 apiRouter.use("/omr-scans", adminOmScanRouter);
 apiRouter.use("/school/omr-scans", blockIfMaintenance, schoolOmScanRouter);
 apiRouter.use("/teacher/omr-scans", blockIfMaintenance, teacherOmScanRouter);
+apiRouter.use("/admin/scans-inbox", adminScansInboxRouter);
