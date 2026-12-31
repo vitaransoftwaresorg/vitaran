@@ -10,6 +10,7 @@ import {
   MessageSquareWarning,
   ScanLine,
   ClipboardList,
+  FolderOpen,
   School,
   Settings,
   Trophy,
@@ -58,6 +59,7 @@ export const adminNavGroups: AdminNavGroup[] = [
       { title: "Results and Ranks", href: "/admin/results", icon: Trophy },
       { title: "Subject Reports", href: "/admin/subject-reports", icon: ClipboardList },
       { title: "OMR Scan", href: "/admin/omr-scan", icon: ScanLine },
+      { title: "Scanned Files", href: "/admin/scanned-files", icon: FolderOpen },
     ],
   },
   {
@@ -129,6 +131,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   results: "Results and Ranks",
   "subject-reports": "Subject Reports",
   "omr-scan": "OMR Scan",
+  "scanned-files": "Scanned Files",
   classes: "Classes",
   students: "Students",
   settings: "Admin settings",
